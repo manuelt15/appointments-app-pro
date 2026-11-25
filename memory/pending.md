@@ -1,6 +1,26 @@
 # Pendientes — Shift App
 
-- **Auditoría 10/11/2026:** ver [handover](../tasks/handovers-archive/HANDOVER-2026-11-10-auditoria-seguridad.md) y `/opt/data/audit/security/appointments/run-2/REPORT.md`. Cuatro arreglos locales sin push. Deuda viva: appointments-2026-11-10-005 (toolchain dev; aprobar migración mayor aparte). Falta instalación limpia, suite completa/build final y decisiones de privacidad/retención/DPA. Esquemas validados; revisión secuencial, no independiente.
+- **Auditoría del 2026-11-24 cerrada el 2026-11-25, en producción.** Ver
+  [handover](../tasks/handovers-archive/HANDOVER-2026-11-25-auditoria-y-privacidad.md). Seis commits en
+  `main` por el PR #1 (`e83525e`), desplegado: correo sin distinguir mayúsculas en alta y acceso,
+  `lastUsedAt` solo en escrituras, aviso de privacidad con base jurídica de salud y plazo de cuatro
+  años, y purga del registro de jornada por cron diario. `CRON_SECRET` puesto en Vercel por Manuel y
+  verificado (401 sin cabecera, antes 500). Con esto quedan **cerradas las decisiones de privacidad,
+  retención y aviso** que arrastraba la auditoría del 10/11.
+
+- **Lo primero al abrir la próxima sesión:** mirar el log del primer arranque en producción y
+  confirmar si el índice `users_email_unique` se creó o avisó de duplicados históricos. Si avisó, hay
+  que limpiar los duplicados antes de crearlo.
+
+- **Migración `scripts/lowercase-shift-employee-ids.mjs`:** preparada con ensayo por defecto, sin
+  ejecutar. Decisión de Manuel.
+
+- **Límite de intentos en el login** (`t_a415f600`) y **filtros de lectura sin canonicalizar**
+  (`t_5a0cc203`): aplazados el 2026-11-25. El segundo hace que un GET con el id en mayúsculas
+  devuelva 0 filas.
+
+- **Throttle de `lastUsedAt` no atómico** (`appointments-2026-11-25-003`, BAJA): veinte POST
+  concurrentes escriben veinte veces. Es contabilidad, no permisos.
 
 - **Autenticación beta intencionada (appointments-2026-11-07-014):** por decisión de Manuel, se mantiene NextAuth v5 `5.0.0-beta.32`, fijada sin rango en manifest y lockfile. No se migra a v4. Revisar la actualización cuando se publique la versión estable de v5; la fijación evita cambios accidentales de prerelease, no convierte la beta en estable.
 

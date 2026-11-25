@@ -184,3 +184,16 @@ confirmar antes si era la referencia buena; cuando se retiró, hubo que revertir
 **Fix:** revertido, y el interruptor de idioma rehecho después con la decisión ya cerrada.
 **Regla:** cuando la referencia visual de un encargo es una captura, se confirma en una línea antes
 de delegar. Y no se lanza una segunda tanda sobre la misma zona hasta cerrar la decisión de la primera.
+
+## Normalizar en un sitio y no en el otro es una regresión, no un arreglo
+
+**Corrección (2026-11-25):** el CISO revisó el diff del arreglo del correo y avisó de que rompía el
+alta. No lo había visto nadie más: ni los tests, ni yo.
+**Causa:** el alta pasó a guardar el correo en minúsculas, pero `auth.ts` seguía buscando el correo
+tal como lo escribía la persona, y `app/register/page.tsx` hace `signIn` automático con ese mismo
+valor. Quien se registrara como `Ana@Example.COM` no podía volver a entrar.
+**Fix:** una sola función, `emailLookup` en `lib/auth/email.ts`, compartida por el alta y el acceso,
+con collation de fuerza 2 (ignora mayúsculas, respeta tildes), más tests de los dos caminos.
+**Regla:** cuando se cambia cómo se **escribe** un dato que sirve para identificar, se cambia a la vez
+cómo se **lee**, y en un único sitio. Si el arreglo toca la escritura y no la lectura, no es un
+arreglo: es una avería con fecha.
