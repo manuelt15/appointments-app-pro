@@ -3,28 +3,25 @@ import { z } from 'zod'
 import { ObjectId } from 'mongodb'
 import { auth } from '@/auth'
 import { apiSuccess, apiError } from '@/lib/api/response'
-import { connectDB, clientPromise } from '@/lib/mongodb/client'
+import { connectDB } from '@/lib/mongodb/client'
 import { Business } from '@/lib/mongodb/models/Business'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
-import { ApiKey } from '@/lib/mongodb/models/ApiKey'
-import { SchedulingLock } from '@/lib/mongodb/models/SchedulingLock'
-import { accountId, userBusinessId } from '@/lib/account/user-record'
+import { userBusinessId } from '@/lib/account/user-record'
+import {
+  deleteAccountIdentity,
+  markDeletionStarted,
+  purgeAccountRecords,
+} from '@/lib/account/deletion'
 import { matchesBusinessName } from '@/lib/account/confirmation'
 
 interface OwnerBusiness {
-  _id: { toString(): string }
+  _id: ObjectId
   ownerId: string
   name: string
 }
 
 const ConfirmSchema = z.object({ confirmName: z.string() })
-
-// El candado de planificación se guarda como `businessId:employeeId`, así que se
-// borra por prefijo y nunca por un `businessId` que empiece igual.
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
 
 // El adaptador de NextAuth guarda `_id`, `userId` y company como ObjectId; la
 // conversión vive en lib/account/user-record.ts, junto al resto de lo que sabe
@@ -74,20 +71,6 @@ export async function GET() {
   return apiSuccess({ name: business.name, employees, shifts })
 }
 
-// La cuenta de acceso de NextAuth: `accounts`, `sessions` y `users`. Vivir aquí
-// y no dentro de la rama del negocio es lo que hace la operación idempotente —
-// se ejecuta siempre, aunque el negocio ya no exista— y es también el paso que
-// corta el acceso: en cuanto desaparece el `users._id`, el callback `jwt` deja
-// de dar sesión.
-async function deleteAccountRecords(userId: string) {
-  const client = await clientPromise
-  const db = client.db()
-  const id = accountId(userId)
-  await db.collection('accounts').deleteMany({ userId: id })
-  await db.collection('sessions').deleteMany({ userId: id })
-  await db.collection<{ _id: ObjectId | string }>('users').deleteOne({ _id: id })
-}
-
 export async function DELETE(request: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
@@ -104,8 +87,6 @@ export async function DELETE(request: NextRequest) {
 
   await connectDB()
   const business = await Business.findOne({ ownerId: userId }).lean<OwnerBusiness>()
-
-  const counts = { employees: 0, shifts: 0, apiKeys: 0 }
 
   // Sin negocio no hay nombre que comparar: o se borró a mano, o un intento
   // anterior se quedó a medias entre el negocio y la cuenta. Pedir `confirmName`
@@ -139,46 +120,28 @@ export async function DELETE(request: NextRequest) {
     businessId = await userBusinessId(userId)
   }
 
-  // Las claves de API y los candados son vías de acceso, no datos: se cierran
-  // antes que la cuenta de acceso. Si el proceso muere justo después de borrar
-  // la cuenta, una clave que siguiera viva abriría la puerta a un negocio que
-  // ya no tiene dueño. Los dos filtros llevan `businessId`: ningún documento de
-  // otro negocio entra en el borrado.
-  let apiKeysDeleted = 0
+  // Primero se corta el acceso, sin borrar la identidad: la marca hace que la
+  // sesión (`lib/auth/session-user.ts`) y las claves de API traten la cuenta
+  // como inexistente. Si el borrado muere a mitad, la marca sigue ahí y la
+  // limpieza pendiente (`app/api/cron/retention`) puede terminarlo; antes, al
+  // borrar `users` el primero, una muerte a mitad dejaba datos personales que
+  // nadie podía reclamar ni reintentar, porque toda petición daba 401.
+  await markDeletionStarted(userId)
 
-  if (businessId) {
-    const apiKeys = await ApiKey.deleteMany({ businessId })
-    await SchedulingLock.deleteMany({ key: new RegExp(`^${escapeRegExp(businessId)}:`) })
-    apiKeysDeleted = apiKeys.deletedCount
+  if (!businessId) {
+    // Nada que sabemos alcanzar: se cierra la cuenta de acceso, como siempre.
+    await deleteAccountIdentity(userId)
+    return apiSuccess({ employees: 0, shifts: 0, apiKeys: 0 })
   }
 
-  // Después la cuenta de acceso (`accounts`, `sessions` y `users`). Con la
-  // comprobación de existencia del callback `jwt` (lib/auth/session-user.ts)
-  // esto corta el acceso al instante, así que ninguna petición que aún no haya
-  // pasado la autorización entra mientras se limpia. Si el proceso muere a
-  // mitad queda basura sin dueño y sin acceso —el fallo barato—, nunca una
-  // cuenta viva sin datos ni una clave viva sin cuenta.
-  await deleteAccountRecords(userId)
+  // Claves y candados primero (vías de acceso), después turnos, empleados y
+  // negocio, y la identidad la última. El segundo barrido de claves alcanza una
+  // que se colara en un `POST /api/api-keys` ya autorizado mientras se limpiaba.
+  const counts = await purgeAccountRecords({
+    userId,
+    businessId,
+    businessObjectId: business?._id,
+  })
 
-  if (businessId) {
-    const shifts = await Shift.deleteMany({ businessId })
-    const employees = await Employee.deleteMany({ businessId })
-    if (business) await Business.deleteOne({ _id: business._id, ownerId: userId })
-
-    counts.employees = employees.deletedCount
-    counts.shifts = shifts.deletedCount
-    counts.apiKeys = apiKeysDeleted
-
-    // Y se barre otra vez al final. Entre el primer barrido y el borrado de la
-    // cuenta cabe un `POST /api/api-keys` ya autorizado: si la limpieza se
-    // quedara arriba, esa clave sobrevive a su dueño. El segundo barrido la
-    // alcanza aunque el proceso muera justo detrás.
-    const lateKeys = await ApiKey.deleteMany({ businessId })
-    await SchedulingLock.deleteMany({ key: new RegExp(`^${escapeRegExp(businessId)}:`) })
-    counts.apiKeys += lateKeys.deletedCount
-  }
-
-  // Repetir la llamada con una sesión que aún resuelva deja estos mismos ceros
-  // sin error: el segundo intento ya no encuentra negocio ni hijos.
   return apiSuccess(counts)
 }

@@ -67,6 +67,16 @@ describe('revocación de la sesión al borrar la cuenta', () => {
     expect(filter._id.toString()).toBe('65a1b2c3d4e5f6071829ab01')
     expect(options).toEqual({ projection: { _id: 1 } })
   })
+
+  it('trata como inexistente la cuenta marcada en supresión, sin borrar aún su identidad', async () => {
+    // El borrado marca la cuenta antes de tocar nada: el acceso se corta al
+    // instante, pero la fila sigue viva para poder terminar la limpieza si algo
+    // falla a mitad. Para la sesión, marcada es igual que borrada.
+    await userStillExists('65a1b2c3d4e5f6071829ab01')
+
+    const [filter] = mocks.findOne.mock.calls[0]
+    expect(filter.deletionStartedAt).toEqual({ $exists: false })
+  })
 })
 
 describe('antigüedad de la sesión', () => {

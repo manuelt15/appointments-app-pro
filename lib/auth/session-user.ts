@@ -22,14 +22,20 @@ type SessionParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callback
  * cuentas dadas de alta con contraseña comparten la misma forma (`_id.toString()`
  * al iniciar sesión), y un id que no sea un ObjectId no puede existir en la
  * colección: se busca tal cual y no se encuentra.
+ *
+ * Una cuenta marcada en supresión (`users.deletionStartedAt`) cuenta como
+ * inexistente aunque su fila siga ahí: la marca es la que corta el acceso, y se
+ * escribe antes de borrar nada para que la limpieza pendiente pueda terminar
+ * después. Sin esto, el acceso dependería de que el borrado completo llegue al
+ * final, que es justo lo que no se puede prometer.
  */
 export async function userStillExists(userId: string): Promise<boolean> {
   const client = await clientPromise
   const _id: ObjectId | string = ObjectId.isValid(userId) ? new ObjectId(userId) : userId
   const row = await client
     .db()
-    .collection<{ _id: ObjectId | string }>('users')
-    .findOne({ _id }, { projection: { _id: 1 } })
+    .collection<{ _id: ObjectId | string; deletionStartedAt?: Date }>('users')
+    .findOne({ _id, deletionStartedAt: { $exists: false } }, { projection: { _id: 1 } })
   return row !== null
 }
 

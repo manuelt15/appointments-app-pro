@@ -325,23 +325,31 @@ suite('app/api/account contra Mongo', () => {
     expect(await Business.findById(theirs._id).lean()).not.toBeNull()
   })
 
-  it('borra las claves y los candados antes que la cuenta de acceso', async () => {
+  it('barre las claves y los candados con la cuenta ya marcada, y no borra su identidad hasta el final', async () => {
     const { mine } = await seed()
     await signIn(OWNER_ID)
     const myId = mine._id.toString()
 
-    // Se mira la base justo cuando cae cada vía de acceso: si la cuenta ya no
-    // estuviera, el orden estaría al revés y una muerte a mitad dejaría una
-    // clave viva apuntando a un negocio sin dueño.
+    // En cada barrido se mira el documento del usuario: tiene que seguir ahí,
+    // marcado en supresión (el acceso ya está cortado), para poder terminar la
+    // limpieza si el proceso muere a mitad.
     const usersLeft: number[] = []
+    const marked: boolean[] = []
     const originalKeys = ApiKey.deleteMany.bind(ApiKey)
     const originalLocks = SchedulingLock.deleteMany.bind(SchedulingLock)
+    const observe = async () => {
+      const row = await db.collection<{ _id: ObjectId; deletionStartedAt?: Date }>('users').findOne({
+        _id: new ObjectId(OWNER_ID),
+      })
+      usersLeft.push(row ? 1 : 0)
+      marked.push(row?.deletionStartedAt instanceof Date)
+    }
     const keys = vi.spyOn(ApiKey, 'deleteMany').mockImplementation((async (filter: unknown) => {
-      usersLeft.push(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) }))
+      await observe()
       return originalKeys(filter as never)
     }) as never)
     const locks = vi.spyOn(SchedulingLock, 'deleteMany').mockImplementation((async (filter: unknown) => {
-      usersLeft.push(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) }))
+      await observe()
       return originalLocks(filter as never)
     }) as never)
 
@@ -352,13 +360,35 @@ suite('app/api/account contra Mongo', () => {
       locks.mockRestore()
     }
 
+    // El primer barrido ve la fila viva y ya marcada; el segundo (el defensivo,
+    // después de borrar la identidad) ya no la encuentra. Ninguno se queda sin
+    // el corte de acceso.
     expect(usersLeft).toEqual([1, 1, 0, 0])
+    expect(marked.slice(0, 2)).toEqual([true, true])
     expect(await ApiKey.countDocuments({ businessId: myId })).toBe(0)
     expect(await SchedulingLock.countDocuments({ key: new RegExp(`^${myId}:`) })).toBe(0)
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
   })
 
-  it('si falla el borrado de las claves no se corta nada: la cuenta sigue viva y el reintento termina', async () => {
+  it('una cuenta marcada en supresión ya no autentica, aunque su identidad siga en la base', async () => {
+    // Es el corte de acceso de la marca: la fila existe (la limpieza puede
+    // terminarse después), pero el token firmado ya no vale ni entra por aquí.
+    const { mine } = await seed()
+    await signIn(OWNER_ID)
+    await db.collection('users').updateOne(
+      { _id: new ObjectId(OWNER_ID) },
+      { $set: { deletionStartedAt: new Date() } },
+    )
+
+    const response = await removeAccount(deleteRequest('Bar Pepe'))
+
+    expect(response.status).toBe(401)
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(1)
+    expect(await Business.countDocuments({ ownerId: OWNER_ID })).toBe(1)
+    expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(2)
+  })
+
+  it('si falla el barrido de claves, la cuenta ya está marcada y sin acceso: queda pendiente de limpieza', async () => {
     const { mine } = await seed()
     await signIn(OWNER_ID)
 
@@ -366,24 +396,26 @@ suite('app/api/account contra Mongo', () => {
     await expect(removeAccount(deleteRequest(mine.name))).rejects.toThrow('proceso muerto')
     failing.mockRestore()
 
-    // Nada se ha tocado: la cuenta sigue existiendo, con su sesión, y el
-    // negocio y sus claves están como estaban.
-    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(1)
+    // La marca se escribe antes que nada: la identidad sigue en la base (para
+    // poder terminar la limpieza) pero ya no da sesión, ni siquiera un reintento.
+    const row = await db.collection<{ deletionStartedAt?: Date }>('users').findOne({
+      _id: new ObjectId(OWNER_ID),
+    })
+    expect(row?.deletionStartedAt).toBeInstanceOf(Date)
+    expect((await removeAccount(deleteRequest(mine.name))).status).toBe(401)
+
+    // Y lo que no se llegó a barrer sigue ahí, para que lo recoja la limpieza.
     expect(await Business.findById(mine._id).lean()).not.toBeNull()
     expect(await ApiKey.countDocuments({ businessId: mine._id.toString() })).toBe(1)
-
-    const retry = await removeAccount(deleteRequest(mine.name))
-    expect(retry.status).toBe(200)
-    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
-    expect(await ApiKey.countDocuments({ businessId: mine._id.toString() })).toBe(0)
   })
 
-  it('si el proceso muere al limpiar los hijos, no queda una cuenta viva: solo basura sin acceso', async () => {
+  it('si el proceso muere al limpiar los hijos, la cuenta queda marcada, sin acceso y con la identidad viva', async () => {
     const { mine } = await seed()
     await signIn(OWNER_ID)
 
-    // Fallo inyectado justo después de borrar la cuenta de acceso: lo que queda
-    // en la base son hijos sin dueño, y el mismo token ya no puede entrar.
+    // Fallo inyectado justo después de borrar los turnos: lo que queda en la
+    // base son empleados y negocio sin identidad borrada, y una marca que corta
+    // el acceso sin impedir que la limpieza termine después.
     const { Employee } = await import('@/lib/mongodb/models/Employee')
     const failing = vi.spyOn(Employee, 'deleteMany').mockRejectedValueOnce(new Error('proceso muerto'))
     let failed = false
@@ -396,11 +428,15 @@ suite('app/api/account contra Mongo', () => {
     }
 
     expect(failed).toBe(true)
-    // La cuenta de acceso ya no está: se borra antes que los hijos.
-    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
-    // Y el acceso está cortado aunque queden turnos y empleados sin dueño.
-    expect(await removeAccount(deleteRequest(mine.name))).toHaveProperty('status', 401)
+    const row = await db.collection<{ deletionStartedAt?: Date }>('users').findOne({
+      _id: new ObjectId(OWNER_ID),
+    })
+    expect(row?.deletionStartedAt).toBeInstanceOf(Date)
+    // El acceso está cortado aunque queden empleados: el mismo token da 401.
+    expect((await removeAccount(deleteRequest(mine.name))).status).toBe(401)
     expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBeGreaterThan(0)
+    // Los turnos ya se habían ido antes del fallo.
+    expect(await Shift.countDocuments({ businessId: mine._id.toString() })).toBe(0)
   })
 
   it('repetir la llamada no revive nada: la cuenta ya no existe y responde 401', async () => {

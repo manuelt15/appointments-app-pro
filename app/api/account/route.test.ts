@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   apiKeyDeleteMany: vi.fn(),
   lockDeleteMany: vi.fn(),
   usersDeleteOne: vi.fn(),
+  usersUpdateOne: vi.fn(),
   usersFindOne: vi.fn(),
   accountsDeleteMany: vi.fn(),
   sessionsDeleteMany: vi.fn(),
@@ -25,7 +26,8 @@ vi.mock('@/lib/mongodb/client', () => ({
   clientPromise: Promise.resolve({
     db: () => ({
       collection: (name: string) => {
-        if (name === 'users') return { findOne: mocks.usersFindOne, deleteOne: mocks.usersDeleteOne }
+        if (name === 'users')
+          return { findOne: mocks.usersFindOne, deleteOne: mocks.usersDeleteOne, updateOne: mocks.usersUpdateOne }
         if (name === 'accounts') return { deleteMany: mocks.accountsDeleteMany }
         if (name === 'sessions') return { deleteMany: mocks.sessionsDeleteMany }
         throw new Error(`Colección inesperada: ${name}`)
@@ -93,6 +95,7 @@ beforeEach(() => {
   ]) {
     remove.mockResolvedValue({ deletedCount: 1 })
   }
+  mocks.usersUpdateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 })
 })
 
 describe('DELETE /api/account', () => {
@@ -147,6 +150,51 @@ describe('DELETE /api/account', () => {
     expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
   })
 
+  it('marca la cuenta en supresión antes de tocar nada: el acceso se corta sin borrar la identidad', async () => {
+    // La fila del usuario es la identidad, no una vía de acceso: si se borra la
+    // primera y el proceso muere al limpiar los hijos, no queda nadie que pueda
+    // reintentar (401 para siempre) y los datos personales se quedan. La marca
+    // corta el acceso igual de rápido y se puede terminar después.
+    const response = await DELETE(deleteRequest())
+
+    expect(response.status).toBe(200)
+    expect(mocks.usersUpdateOne).toHaveBeenCalledWith(
+      { _id: new ObjectId(OWNER), deletionStartedAt: { $exists: false } },
+      { $set: { deletionStartedAt: expect.any(Date) } },
+    )
+    // Es la primera escritura: antes que cualquier borrado.
+    const firstDelete = Math.min(
+      ...[
+        mocks.apiKeyDeleteMany,
+        mocks.lockDeleteMany,
+        mocks.shiftDeleteMany,
+        mocks.employeeDeleteMany,
+        mocks.businessDeleteOne,
+        mocks.accountsDeleteMany,
+        mocks.sessionsDeleteMany,
+        mocks.usersDeleteOne,
+      ].map((remove) => remove.mock.invocationCallOrder[0]),
+    )
+    expect(mocks.usersUpdateOne.mock.invocationCallOrder[0]).toBeLessThan(firstDelete)
+  })
+
+  it('borra la fila del usuario la última, cuando ya no queda nada colgando', async () => {
+    await DELETE(deleteRequest())
+
+    const lastDependentDelete = Math.max(
+      ...[
+        mocks.apiKeyDeleteMany,
+        mocks.lockDeleteMany,
+        mocks.shiftDeleteMany,
+        mocks.employeeDeleteMany,
+        mocks.businessDeleteOne,
+        mocks.accountsDeleteMany,
+        mocks.sessionsDeleteMany,
+      ].map((remove) => remove.mock.invocationCallOrder[0]),
+    )
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(lastDependentDelete)
+  })
+
   it('responde 403 a quien no es el dueño del negocio, sin decir si existe', async () => {
     // La búsqueda devuelve un negocio de otra persona: la guarda de propiedad
     // tiene que cortar antes de tocar nada.
@@ -164,6 +212,7 @@ describe('DELETE /api/account', () => {
     expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
     expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.usersUpdateOne).not.toHaveBeenCalled()
   })
 
   it('responde 400 con el nombre equivocado y no borra nada', async () => {
@@ -175,6 +224,8 @@ describe('DELETE /api/account', () => {
     expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
     expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+    // Tampoco se marca: una confirmación fallida no corta el acceso de nadie.
+    expect(mocks.usersUpdateOne).not.toHaveBeenCalled()
   })
 
   it('responde 400 cuando el cuerpo no trae nombre', async () => {
@@ -320,17 +371,18 @@ describe('DELETE /api/account', () => {
     }
 
     const order = [
+      mocks.usersUpdateOne,
       mocks.apiKeyDeleteMany,
       mocks.lockDeleteMany,
-      mocks.usersDeleteOne,
       mocks.shiftDeleteMany,
       mocks.employeeDeleteMany,
       mocks.businessDeleteOne,
+      mocks.usersDeleteOne,
     ].map((remove) => remove.mock.invocationCallOrder[0])
     expect(order).toEqual([...order].sort((a, b) => a - b))
   })
 
-  it('las claves y los candados caen antes que la cuenta: son vías de acceso, no datos', async () => {
+  it('corta el acceso primero, barre las vías de acceso y borra la identidad al final', async () => {
     await DELETE(deleteRequest())
 
     const userId = new ObjectId(OWNER)
@@ -338,23 +390,28 @@ describe('DELETE /api/account', () => {
     expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId })
     expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: userId })
 
-    // Si el proceso muere justo después de borrar la cuenta, una clave que
-    // siguiera viva abriría la puerta a un negocio que ya no tiene dueño.
+    // Primero la marca: con ella la sesión y las claves ya no valen, sin
+    // depender de que el resto del borrado llegue al final.
+    expect(mocks.usersUpdateOne.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.apiKeyDeleteMany.mock.invocationCallOrder[0],
+    )
+    // Las claves y los candados siguen cayendo antes de borrar la identidad: si
+    // el proceso muere justo después, ninguna clave abre un negocio sin dueño.
     expect(mocks.apiKeyDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.usersDeleteOne.mock.invocationCallOrder[0],
     )
     expect(mocks.lockDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.usersDeleteOne.mock.invocationCallOrder[0],
     )
-    // Y la cuenta sigue cayendo antes que los datos que dependen de ella.
-    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeLessThan(
+    // Y la identidad cae la última, cuando ya no queda dato colgando.
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
       mocks.shiftDeleteMany.mock.invocationCallOrder[0],
     )
-    expect(mocks.shiftDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
       mocks.employeeDeleteMany.mock.invocationCallOrder[0],
     )
-    expect(mocks.businessDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
-      mocks.employeeDeleteMany.mock.invocationCallOrder[0],
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.businessDeleteOne.mock.invocationCallOrder[0],
     )
   })
 
