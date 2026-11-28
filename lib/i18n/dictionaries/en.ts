@@ -97,7 +97,7 @@ export const en: typeof es = {
   'settings.guide.intro':
     'An agent is a program like Claude Code that reads and changes your schedule for you. It needs an API key to know which schedule is yours. Let your agent do the setup, or follow the steps yourself.',
   'settings.guide.manualTitle': 'Connect it to your agent',
-  'settings.guide.manualIntro': 'Prefer to set it up yourself? Do these steps in order, by hand.',
+  'settings.guide.manualIntro': 'Do these steps in order, by hand.',
   'settings.guide.stepLabel': 'Step {step}: {title}',
   'settings.guide.step1Title': 'Create the key',
   'settings.guide.step1Body':
@@ -138,7 +138,7 @@ export const en: typeof es = {
   // Settings: the prompt pasted into the agent
   'settings.prompt.title': 'Let your agent set it up',
   'settings.prompt.intro':
-    'Do not want to follow the steps yourself? Copy the text below and paste it into your agent. The agent does the setup for you.',
+    'Copy the text below and paste it into your agent. The agent does the setup for you.',
   'settings.prompt.label': 'Prompt to paste in your agent',
   'settings.prompt.copyAria': 'Copy the setup prompt',
   'settings.prompt.copied': 'Copied',

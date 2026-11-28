@@ -95,7 +95,7 @@ export const es = {
   'settings.guide.intro':
     'Un agente es un programa como Claude Code que lee y cambia tu calendario por ti. Necesita una clave de API para saber cuál es tu calendario. Deja que tu agente lo configure o sigue los pasos tú mismo.',
   'settings.guide.manualTitle': 'Conéctalo a tu agente',
-  'settings.guide.manualIntro': '¿Prefieres configurarlo tú? Sigue estos pasos en orden, a mano.',
+  'settings.guide.manualIntro': 'Sigue estos pasos en orden, a mano.',
   'settings.guide.stepLabel': 'Paso {step}: {title}',
   'settings.guide.step1Title': 'Crea la clave',
   'settings.guide.step1Body':
@@ -136,7 +136,7 @@ export const es = {
   // Ajustes: el prompt que se pega en el agente
   'settings.prompt.title': 'Deja que tu agente lo configure',
   'settings.prompt.intro':
-    '¿No quieres seguir los pasos tú? Copia el texto de abajo y pégalo en tu agente. El agente hace la configuración por ti.',
+    'Copia el texto de abajo y pégalo en tu agente. El agente hace la configuración por ti.',
   'settings.prompt.label': 'Texto para pegar en tu agente',
   'settings.prompt.copyAria': 'Copiar el texto de configuración',
   'settings.prompt.copied': 'Copiado',
