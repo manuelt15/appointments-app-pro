@@ -42,6 +42,7 @@ export function DeleteAccountDialogBody({
   error,
   reauth,
   onReauth,
+  pending,
   inputRef,
 }: {
   account: AccountSummary | null
@@ -54,6 +55,8 @@ export function DeleteAccountDialogBody({
   error: string
   reauth: boolean
   onReauth: () => void
+  /** La cuenta quedó cerrada y la supresión se termina fuera de esta pantalla. */
+  pending: boolean
   inputRef: RefObject<HTMLInputElement | null>
 }) {
   const { t } = useLocale()
@@ -138,13 +141,22 @@ export function DeleteAccountDialogBody({
         </div>
       )}
 
+      {pending && (
+        <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
+          {/* Sin plazo y sin «datos borrados»: la cuenta está cerrada, pero el
+              borrado de los datos lo termina el cron y puede quedar pendiente
+              de revisión. Prometer más sería mentir. */}
+          <p role="status" className="text-sm text-body">{t('settings.account.deletionPending')}</p>
+        </div>
+      )}
+
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel} disabled={deleting}>
           {t('common.cancel')}
         </Button>
-        <Button type="button" variant="destructive" onClick={onConfirm} disabled={!matches || deleting || loadError}>
+        <Button type="button" variant="destructive" onClick={onConfirm} disabled={!matches || deleting || loadError || pending}>
           {deleting ? t('settings.account.deleting') : t('settings.account.confirm')}
         </Button>
       </DialogFooter>
@@ -162,6 +174,8 @@ export function DeleteAccountDialogBody({
 export type DeleteOutcome =
   | { status: 'deleted' }
   | { status: 'reauth' }
+  /** La cuenta quedó cerrada, pero el borrado de los datos no se ha terminado. */
+  | { status: 'pending' }
   | { status: 'error'; message: string }
 
 export async function deleteAccountRequest(
@@ -180,6 +194,10 @@ export async function deleteAccountRequest(
     // La ruta exige haberse autenticado hace menos de diez minutos. No es un
     // fallo: es una vuelta a entrar, y se explica en vez de escupir el error.
     if (data?.details?.reason === 'reauth') return { status: 'reauth' }
+    // La cuenta se ha cerrado pero la supresión no ha podido terminarse (cuenta
+    // antigua sin `businessId`, o un paso que falló). No es «borrado»: decirlo
+    // sería mentir sobre datos personales que pueden seguir ahí.
+    if (data?.details?.reason === 'deletion-pending') return { status: 'pending' }
     return { status: 'error', message: data?.error ?? fallbackMessage }
   } catch (failure) {
     return { status: 'error', message: failure instanceof Error ? failure.message : fallbackMessage }
@@ -187,10 +205,13 @@ export async function deleteAccountRequest(
 }
 
 /** Lo que el diálogo enseña con ese resultado; `null` cuando la cuenta ya no está. */
-export function dialogStateFromOutcome(outcome: DeleteOutcome): { error: string; reauth: boolean } | null {
+export function dialogStateFromOutcome(
+  outcome: DeleteOutcome,
+): { error: string; reauth: boolean; pending: boolean } | null {
   if (outcome.status === 'deleted') return null
-  if (outcome.status === 'reauth') return { error: '', reauth: true }
-  return { error: outcome.message, reauth: false }
+  if (outcome.status === 'reauth') return { error: '', reauth: true, pending: false }
+  if (outcome.status === 'pending') return { error: '', reauth: false, pending: true }
+  return { error: outcome.message, reauth: false, pending: false }
 }
 
 /**
@@ -221,6 +242,7 @@ export function DeleteAccountSection() {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [reauth, setReauth] = useState(false)
+  const [pending, setPending] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -261,6 +283,7 @@ export function DeleteAccountSection() {
     setDeleting(true)
     setError('')
     setReauth(false)
+    setPending(false)
 
     // Un borrado que falla tiene que verse: el resultado se traduce a lo que el
     // diálogo enseña, y solo se cierra la sesión cuando la cuenta ya no está.
@@ -270,7 +293,15 @@ export function DeleteAccountSection() {
     if (next) {
       setError(next.error)
       setReauth(next.reauth)
+      setPending(next.pending)
       setDeleting(false)
+
+      // Supresión pendiente: la cuenta ya está cerrada y no hay nada más que
+      // hacer aquí. Se cierra la sesión y se vuelve al login con el aviso
+      // verdadero, en vez de dejar una sesión que ya no vale para nada.
+      if (next.pending) {
+        await signOut({ callbackUrl: '/login?deleted=pending' }).catch(() => {})
+      }
       return
     }
 
@@ -344,6 +375,7 @@ export function DeleteAccountSection() {
             error={error}
             reauth={reauth}
             onReauth={reauthenticate}
+            pending={pending}
             inputRef={inputRef}
           />
         </DialogContent>

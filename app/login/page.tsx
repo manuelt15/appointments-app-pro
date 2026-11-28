@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { safeReturnPath } from '@/lib/auth/return-path'
+import { deletedNoticeKey } from './deleted-notice'
 import { useLocale } from '@/lib/i18n/client'
 
 export default function LoginPage() {
@@ -20,12 +21,13 @@ export default function LoginPage() {
   const [consent, setConsent] = useState(false)
   const [loading, setLoading] = useState(false)
   const router = useRouter()
-  // Tras borrar la cuenta, el cierre de sesión vuelve aquí con ?deleted=1. Se
-  // lee del navegador al montar y no en el servidor, que no ve la query.
-  const accountDeleted = useSyncExternalStore(
+  // Tras cerrar la cuenta, el cierre de sesión vuelve aquí con ?deleted=1 (todo
+  // borrado) o ?deleted=pending (cuenta cerrada, supresión en curso). Se lee del
+  // navegador al montar y no en el servidor, que no ve la query.
+  const deletedNotice = useSyncExternalStore(
     () => () => {},
-    () => new URLSearchParams(window.location.search).get('deleted') === '1',
-    () => false,
+    () => deletedNoticeKey(new URLSearchParams(window.location.search).get('deleted')),
+    () => null,
   )
   // Destino tras entrar: el borrado de cuenta pide una reentrada y vuelve a
   // Ajustes. Solo se aceptan rutas internas (lib/auth/return-path.ts).
@@ -78,9 +80,9 @@ export default function LoginPage() {
       subtitle={t('auth.login.subtitle')}
       footer={<>{t('auth.login.footerQuestion')}<Link href="/register" className="text-link underline-offset-4 can-hover:hover:underline">{t('auth.login.footerLink')}</Link></>}
     >
-      {accountDeleted && (
+      {deletedNotice && (
         <p role="status" className="rounded-sm border bg-muted px-3 py-2 text-sm text-foreground">
-          {t('auth.accountDeleted')}
+          {t(deletedNotice)}
         </p>
       )}
       <PrivacyConsent checked={consent} onChange={handleConsentChange} />

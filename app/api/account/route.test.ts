@@ -235,28 +235,46 @@ describe('DELETE /api/account', () => {
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
   })
 
-  it('con el negocio borrado a mano termina de borrar la cuenta huérfana, sin pedir el nombre', async () => {
+  it('sin businessId no da la cuenta por borrada: la deja marcada y responde pendiente', async () => {
+    // Cuenta antigua sin `users.businessId` y sin negocio que seguir: sus datos
+    // pueden seguir ahí y no hay forma de alcanzarlos. Es preferible un «no he
+    // podido terminar» a un 200 con ceros sobre datos personales.
+    findOneReturns(null)
+    mocks.usersFindOne.mockResolvedValue(null)
+
+    const response = await DELETE(deleteRequest({}))
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      details: { reason: 'deletion-pending' },
+    })
+    // La marca sí se escribe: el acceso queda cortado igual.
+    expect(mocks.usersUpdateOne).toHaveBeenCalled()
+    // Y no se borra nada ni se contestan ceros.
+    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.accountsDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.sessionsDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.shiftDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('con el negocio borrado a mano y sin businessId anotado no termina: queda pendiente', async () => {
     // El negocio se borró a mano, o un intento anterior se quedó a medias entre
-    // el negocio y la cuenta. La sesión sigue viva y no hay nombre que comparar:
-    // bloquearlo aquí dejaría una cuenta imposible de borrar desde ningún sitio.
+    // el negocio y la cuenta, y la cuenta no guarda su identificador. Sin él no
+    // hay a qué agarrarse: la cuenta se cierra (marca) pero no se da por
+    // suprimida.
     findOneReturns(null)
 
     const response = await DELETE(deleteRequest({}))
 
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({
-      success: true,
-      data: { employees: 0, shifts: 0, apiKeys: 0 },
-    })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ details: { reason: 'deletion-pending' } })
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
     expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
     expect(mocks.shiftDeleteMany).not.toHaveBeenCalled()
     expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
-
-    const userId = new ObjectId(OWNER)
-    expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId })
-    expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId })
-    expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: userId })
+    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
   })
 
   it('sin negocio usa el businessId de la cuenta y borra lo que cuelga de él', async () => {
@@ -288,9 +306,10 @@ describe('DELETE /api/account', () => {
     expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
   })
 
-  it('dos llamadas seguidas no revientan: la segunda responde 200 con ceros', async () => {
+  it('dos llamadas seguidas no revientan: la segunda no vuelve a borrar ni contesta ceros', async () => {
     // Doble clic: la primera borra el negocio y la cuenta; la segunda encuentra
-    // solo la cuenta huérfana y tiene que terminar en verde, no en error.
+    // una cuenta sin negocio ni `businessId` anotado y no puede saber si queda
+    // algo colgando. No se inventa un 200: se declara pendiente.
     mocks.businessFindOne
       .mockReturnValueOnce({ lean: async () => storedBusiness() })
       .mockReturnValue({ lean: async () => null })
@@ -303,11 +322,10 @@ describe('DELETE /api/account', () => {
 
     expect(first.status).toBe(200)
     expect(await first.json()).toEqual({ success: true, data: { employees: 4, shifts: 27, apiKeys: 2 } })
-    expect(second.status).toBe(200)
-    expect(await second.json()).toEqual({ success: true, data: { employees: 0, shifts: 0, apiKeys: 0 } })
-    expect(mocks.usersDeleteOne).toHaveBeenCalledTimes(2)
-    expect(mocks.accountsDeleteMany).toHaveBeenCalledTimes(2)
-    expect(mocks.sessionsDeleteMany).toHaveBeenCalledTimes(2)
+    expect(second.status).toBe(409)
+    expect(await second.json()).toMatchObject({ details: { reason: 'deletion-pending' } })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledTimes(1)
+    expect(mocks.accountsDeleteMany).toHaveBeenCalledTimes(1)
   })
 
   it('barre otra vez al final: la clave que se cuela tras el primer barrido también cae', async () => {

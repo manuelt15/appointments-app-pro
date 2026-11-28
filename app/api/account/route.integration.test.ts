@@ -328,6 +328,36 @@ suite('app/api/account contra Mongo', () => {
     expect(await Business.findById(theirs._id).lean()).not.toBeNull()
   })
 
+  it('sin businessId no responde 200: la cuenta queda marcada y la supresión, pendiente de revisión', async () => {
+    // Cuenta anterior a `users.businessId`, con el negocio ya fuera: no hay
+    // identificador que seguir, así que sus datos no se pueden alcanzar. Un 200
+    // con ceros aquí mentiría a quien ejerce el derecho de supresión.
+    const { mine } = await seed()
+    await signIn(OWNER_ID)
+    await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
+    await db.collection('users').updateOne(
+      { _id: new ObjectId(OWNER_ID) },
+      { $unset: { businessId: '' } },
+    )
+
+    const response = await removeAccount(deleteRequest(''))
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      details: { reason: 'deletion-pending' },
+    })
+
+    // Queda marcada: el acceso ya está cortado y la limpieza podrá revisarlo.
+    const row = await db.collection<{ deletionStartedAt?: Date }>('users').findOne({
+      _id: new ObjectId(OWNER_ID),
+    })
+    expect(row?.deletionStartedAt).toBeInstanceOf(Date)
+    // Y los datos siguen ahí: no se ha dado nada por borrado.
+    expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(2)
+    expect(await Shift.countDocuments({ businessId: mine._id.toString() })).toBe(3)
+  })
+
   it('barre las claves y los candados con la cuenta ya marcada, y no borra su identidad hasta el final', async () => {
     const { mine } = await seed()
     await signIn(OWNER_ID)

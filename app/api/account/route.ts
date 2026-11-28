@@ -8,11 +8,7 @@ import { Business } from '@/lib/mongodb/models/Business'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { userBusinessId } from '@/lib/account/user-record'
-import {
-  deleteAccountIdentity,
-  markDeletionStarted,
-  purgeAccountRecords,
-} from '@/lib/account/deletion'
+import { markDeletionStarted, purgeAccountRecords } from '@/lib/account/deletion'
 import { matchesBusinessName } from '@/lib/account/confirmation'
 
 interface OwnerBusiness {
@@ -129,9 +125,12 @@ export async function DELETE(request: NextRequest) {
   await markDeletionStarted(userId)
 
   if (!businessId) {
-    // Nada que sabemos alcanzar: se cierra la cuenta de acceso, como siempre.
-    await deleteAccountIdentity(userId)
-    return apiSuccess({ employees: 0, shifts: 0, apiKeys: 0 })
+    // Sin `businessId` no hay forma de saber qué cuelga de esta cuenta: puede
+    // ser una cuenta antigua cuyos datos (empleados, turnos, claves, negocio)
+    // siguen en la base sin nada que los relacione. Un 200 con ceros sería una
+    // mentira sobre datos personales, así que se declara pendiente de revisión.
+    // La marca ya está escrita: el acceso está cortado igual.
+    return apiError('Account deletion is pending review', 409, { reason: 'deletion-pending' })
   }
 
   // Claves y candados primero (vías de acceso), después turnos, empleados y

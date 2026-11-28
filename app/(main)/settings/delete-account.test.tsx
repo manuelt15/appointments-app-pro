@@ -35,6 +35,7 @@ function body(confirmName: string, overrides: Partial<Parameters<typeof DeleteAc
       error: '',
       reauth: false,
       onReauth: () => {},
+      pending: false,
       inputRef: createRef<HTMLInputElement>(),
       ...overrides,
     }),
@@ -212,6 +213,62 @@ describe('el aviso bajo el botón no se contradice con el diálogo', () => {
     const source = readFileSync('app/(main)/settings/delete-account.tsx', 'utf8')
 
     expect(source).toContain('<DeleteAccountOpenHint account={account} />')
+  })
+})
+
+describe('cuando la supresión no se ha podido terminar, la interfaz no dice que está hecha', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** El `fetch` del borrado devolviendo el estado pendiente de la ruta. */
+  function stubPendingDelete() {
+    const fetchMock = vi.fn(async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({ success: false, details: { reason: 'deletion-pending' } }),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('traduce el estado pendiente a su propio resultado, no a un error seco', async () => {
+    stubPendingDelete()
+
+    const outcome = await deleteAccountRequest(ACCOUNT, 'Bar Pepe', 'No se ha podido borrar la cuenta')
+
+    expect(outcome).toEqual({ status: 'pending' })
+    expect(dialogStateFromOutcome(outcome)).toEqual({ error: '', reauth: false, pending: true })
+  })
+
+  it('el mensaje al usuario dice la verdad: cuenta cerrada y supresión que se completa sola', async () => {
+    stubPendingDelete()
+
+    const outcome = await deleteAccountRequest(ACCOUNT, 'Bar Pepe', 'No se ha podido borrar la cuenta')
+    const html = body('Bar Pepe', dialogStateFromOutcome(outcome) ?? {})
+    const text = visibleText(html)
+
+    // Ni «cuenta borrada» ni un error seco: la cuenta queda cerrada y el
+    // borrado de los datos se termina fuera de esta pantalla.
+    expect(text).toContain('Tu cuenta ya está cerrada')
+    expect(text).toContain('queda en marcha')
+    expect(text).toContain('no necesitas hacer nada más')
+    expect(text).not.toContain('No se ha podido borrar la cuenta')
+    // Sin plazo prometido: no se controla cuándo pasa el cron.
+    expect(text).not.toMatch(/en \d+ (horas?|días?)/)
+    expect(html).not.toContain('role="alert"')
+  })
+
+  it('el botón de borrar deja de estar disponible: la cuenta ya está cerrada', async () => {
+    const html = body('Bar Pepe', { pending: true })
+
+    expect(confirmButton(html)).toMatch(/\sdisabled(="?"|\s|>)/)
+  })
+
+  it('tras el estado pendiente se cierra la sesión y vuelve al login con el aviso correcto', () => {
+    const source = readFileSync('app/(main)/settings/delete-account.tsx', 'utf8')
+
+    expect(source).toContain("'/login?deleted=pending'")
   })
 })
 

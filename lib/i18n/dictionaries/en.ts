@@ -214,6 +214,8 @@ export const en: typeof es = {
   'settings.account.reauthAction': 'Sign in again',
   'settings.account.orphanLine':
     'This account no longer has a business: the only thing left is to close the account.',
+  'settings.account.deletionPending':
+    'Your account is now closed and access is cut off. Deleting your data is under way and will be finished on our side; there is nothing else you need to do.',
   'settings.account.orphanTitle': 'Your account',
   'settings.account.orphanLeave': 'Read the privacy notice',
 
@@ -240,6 +242,8 @@ export const en: typeof es = {
   'auth.login.oauthReady': 'Google and GitHub will sign you in.',
   'auth.login.oauthNeedsConsent': 'Accept the privacy notice above to continue with Google or GitHub.',
   'auth.accountDeleted': 'Account deleted. Your data is gone.',
+  'auth.accountDeletionPending':
+    'Your account is closed. Deleting your data is under way and will be finished on our side; there is nothing else you need to do.',
   'auth.invalidCredentials': 'Invalid email or password',
   'auth.signInFailed': 'Sign in failed. Try again.',
   'auth.register.title': 'Create account',
