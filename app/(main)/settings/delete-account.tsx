@@ -193,6 +193,25 @@ export function dialogStateFromOutcome(outcome: DeleteOutcome): { error: string;
   return { error: outcome.message, reauth: false }
 }
 
+/**
+ * El aviso que va bajo el botón. En la huérfana el registro se fue con el
+ * negocio, así que pedir la descarga contradiría al diálogo —que ya dice que no
+ * queda nada— justo antes de abrirlo, y en un enlace que no lleva a ninguna
+ * parte. Con negocio se queda la frase de siempre.
+ *
+ * Se separa del `fetch` para poder montarlo con cada cuenta y comprobar la
+ * frase tal cual se lee.
+ */
+export function DeleteAccountOpenHint({ account }: { account: AccountSummary | null }) {
+  const { t } = useLocale()
+
+  return (
+    <p className="max-w-prose text-sm text-body">
+      {t(account?.orphan ? 'settings.account.recordOrphan' : 'settings.account.openHint')}
+    </p>
+  )
+}
+
 export function DeleteAccountSection() {
   const { t } = useLocale()
   const [open, setOpen] = useState(false)
@@ -293,7 +312,7 @@ export function DeleteAccountSection() {
         >
           {t('settings.account.open')}
         </Button>
-        <p className="max-w-prose text-sm text-body">{t('settings.account.openHint')}</p>
+        <DeleteAccountOpenHint account={account} />
       </div>
 
       <Dialog

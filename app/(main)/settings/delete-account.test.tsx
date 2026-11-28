@@ -3,7 +3,14 @@ import type { ReactNode } from 'react'
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderInLocale } from '@/lib/i18n/test-locale'
-import { DeleteAccountDialogBody, DeleteAccountSection, deleteAccountRequest, dialogStateFromOutcome } from './delete-account'
+import {
+  DeleteAccountDialogBody,
+  DeleteAccountOpenHint,
+  DeleteAccountSection,
+  deleteAccountRequest,
+  dialogStateFromOutcome,
+  type AccountSummary,
+} from './delete-account'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
 vi.mock('next-auth/react', () => ({ signOut: vi.fn() }))
@@ -177,6 +184,34 @@ describe('cuenta huérfana: el negocio ya no existe', () => {
     expect(visibleText(html)).toContain('registro de jornada')
     expect(html).not.toContain('href="/history"')
     expect(visibleText(html)).not.toContain('Ir al historial para descargarlo')
+  })
+})
+
+describe('el aviso bajo el botón no se contradice con el diálogo', () => {
+  const ORPHAN = { name: null, employees: 0, shifts: 0, orphan: true }
+
+  function hint(account: AccountSummary | null) {
+    return visibleText(renderInLocale('es', createElement(DeleteAccountOpenHint, { account })))
+  }
+
+  it('en la huérfana no manda a descargar: el registro se fue con el negocio', () => {
+    // El diálogo ya dice que no queda nada que descargar y no ofrece el
+    // historial. Un «descarga el registro» debajo del botón promete una puerta
+    // que no existe, y encima se lee antes que el propio diálogo.
+    const text = hint(ORPHAN)
+
+    expect(text).toContain('El registro de jornada se fue con el negocio')
+    expect(text).not.toContain('Antes de confirmar, descarga el registro de jornada')
+  })
+
+  it('con negocio sigue pidiendo la descarga, como siempre', () => {
+    expect(hint(ACCOUNT)).toContain('Antes de confirmar, descarga el registro de jornada.')
+  })
+
+  it('la sección pinta el aviso con la cuenta que ha cargado, no un texto fijo', () => {
+    const source = readFileSync('app/(main)/settings/delete-account.tsx', 'utf8')
+
+    expect(source).toContain('<DeleteAccountOpenHint account={account} />')
   })
 })
 
