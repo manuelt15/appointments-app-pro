@@ -131,11 +131,24 @@ La app estará en http://localhost:3000.
 ### 4. Comprobaciones
 
 ```bash
-npx vitest run     # tests
-npx tsc --noEmit   # tipos
-npx eslint .       # lint
-npx next build     # build
+npx vitest run             # tests (los de integración se saltan)
+npm run test:integration   # integración: Mongo local, base de prueba propia
+npx tsc --noEmit           # tipos
+npx eslint .               # lint
+npx next build             # build
 ```
+
+`npm test` salta en silencio los `*.integration.test.ts`: necesitan un Mongo de
+verdad y un `MONGODB_TEST_URI` que apunte a una base **desechable** (las suites
+la vacían). Ese es el trabajo de `npm run test:integration`, que apunta al
+`appointments_probe` local por defecto y crea una base por suite:
+
+```bash
+MONGODB_TEST_URI=mongodb://127.0.0.1:27017/appointments_probe npm run test:integration
+```
+
+Son los tests que comprueban el aislamiento entre negocios y el borrado de
+cuenta contra Mongo de verdad; sin ese comando no los lanza nada.
 
 El build no puede correr con `npm run dev` levantado: ambos escriben en `.next`.
 

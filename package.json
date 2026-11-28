@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "MONGODB_TEST_URI=${MONGODB_TEST_URI:-mongodb://127.0.0.1:27017/appointments_probe} vitest run integration.test"
   },
   "dependencies": {
     "@auth/mongodb-adapter": "^3.11.3",
