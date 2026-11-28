@@ -274,7 +274,7 @@ export const en: typeof es = {
     'The data is stored with the providers needed to run the service: **Vercel** (application hosting), **MongoDB Atlas** (database) and **Resend** (sending email, once configured). If you sign in with Google or GitHub, that provider takes part in identifying you. All of them are established outside Spain, and the guarantee for their international transfers is detailed in the legal review. We do not sell personal data, we do not share it for advertising, and we do not use analytics or marketing trackers.',
   'privacy.rightsTitle': 'Your rights',
   'privacy.rightsBody':
-    'You have the right to access your data, rectify it, delete it, restrict its processing, object to it and request its portability. To exercise any of these rights, write to **[EMAIL DE CONTACTO]**. There is no self-service for these requests yet: they are handled manually and answered by email, normally within a month. Employees who appear in a schedule can use the same address.',
+    'You have the right to access your data, rectify it, delete it, restrict its processing, object to it and request its portability. To delete your account and all your business data, use **Delete account** in Settings: the deletion is immediate and irreversible. For any other right, write to **[EMAIL DE CONTACTO]**; we answer by email, normally within a month. Employees who appear in a schedule can use the same address.',
   'privacy.complaintTitle': 'Complaint to the AEPD',
   'privacy.complaintPrefix':
     'If you believe your data has not been handled correctly, you can file a complaint with the Spanish data protection authority, the Agencia Española de Protección de Datos (AEPD), at ',
