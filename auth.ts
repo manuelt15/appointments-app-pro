@@ -6,6 +6,7 @@ import { MongoDBAdapter } from '@auth/mongodb-adapter'
 import { clientPromise } from '@/lib/mongodb/client'
 import { authorizeWithPassword } from '@/lib/auth/credentials'
 import { createUserEvent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth-consent'
+import { jwtWithExistenceCheck } from '@/lib/auth/session-user'
 import { authConfig } from './auth.config'
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -17,6 +18,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // without touching existing accounts. Needs the database, so it cannot live
     // in auth.config.ts, which the edge proxy also loads.
     signIn: enforcePrivacyAtSignUp,
+    // Replaces the jwt callback from auth.config.ts (the one the edge proxy keeps
+    // using, database-free): the session is a JWT, so deleting the account has to
+    // invalidate any token already issued by checking the user still exists here,
+    // where the database is available. Returning null leaves auth() without a
+    // session, every route that requires one answers 401 and (main)/layout.tsx
+    // sends the browser to the login page. See lib/auth/session-user.ts.
+    jwt: jwtWithExistenceCheck,
   },
   events: {
     // OAuth creates the account outside the register form; record the consent

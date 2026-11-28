@@ -1,0 +1,53 @@
+import { ObjectId } from 'mongodb'
+import type { NextAuthConfig } from 'next-auth'
+import { clientPromise } from '@/lib/mongodb/client'
+
+type JwtParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['jwt']>>[0]
+
+/**
+ * ¿Sigue existiendo la cuenta de acceso?
+ *
+ * La sesión es un JWT firmado (`auth.config.ts`), así que sin esta consulta un
+ * token ya emitido seguiría valiendo después de borrar la cuenta: el usuario
+ * volvería a entrar y podría crear un negocio con su identificador, resucitando
+ * la cuenta que acababa de borrarse.
+ *
+ * Coste aceptado a conciencia: una consulta por petición autenticada, por el
+ * índice primario de `users` (`_id`), con proyección de `_id` para no traer el
+ * documento. No hay caché de proceso a propósito: una caché sobreviviría al
+ * borrado durante su ventana de validez, que es justo el agujero que se cierra.
+ *
+ * `users._id` lo escribe el adaptador de NextAuth como ObjectId, pero las
+ * cuentas dadas de alta con contraseña comparten la misma forma (`_id.toString()`
+ * al iniciar sesión), y un id que no sea un ObjectId no puede existir en la
+ * colección: se busca tal cual y no se encuentra.
+ */
+export async function userStillExists(userId: string): Promise<boolean> {
+  const client = await clientPromise
+  const _id: ObjectId | string = ObjectId.isValid(userId) ? new ObjectId(userId) : userId
+  const row = await client
+    .db()
+    .collection<{ _id: ObjectId | string }>('users')
+    .findOne({ _id }, { projection: { _id: 1 } })
+  return row !== null
+}
+
+/**
+ * `callbacks.jwt` de `auth.ts`. Sustituye al de `auth.config.ts`, que sigue
+ * siendo el único que carga el proxy de edge: aquel no puede consultar la base
+ * de datos, este es el sitio donde ya hay Mongo y donde se resuelve la sesión
+ * de servidor.
+ *
+ * Devolver `null` no es un adorno: Auth.js limpia la cookie de sesión y deja
+ * `auth()` sin sesión, así que toda ruta que ya exigía `session.user.id`
+ * responde 401 sin tocar ninguna ruta, y el layout de `(main)` manda al login.
+ */
+export async function jwtWithExistenceCheck({ token, user, account }: JwtParams) {
+  if (user) token.id = user.id
+  // Only present at sign-in; kept in the token so the UI can say how the user signed in.
+  if (account) token.provider = account.provider
+
+  if (typeof token.id === 'string' && !(await userStillExists(token.id))) return null
+
+  return token
+}

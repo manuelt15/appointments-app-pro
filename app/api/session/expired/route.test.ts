@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+
+const mocks = vi.hoisted(() => ({ auth: vi.fn() }))
+
+vi.mock('@/auth', () => ({ auth: mocks.auth }))
+
+import { GET } from './route'
+
+function request(cookie?: string) {
+  return new NextRequest('http://localhost/api/session/expired', {
+    headers: cookie ? { cookie } : {},
+  })
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+describe('GET /api/session/expired', () => {
+  it('con sesión viva manda a /home y no toca ninguna cookie', async () => {
+    mocks.auth.mockResolvedValue({ user: { id: 'u1' } })
+
+    const response = await GET(request('authjs.session-token=token-vivo'))
+
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe('http://localhost/home')
+    expect(response.headers.getSetCookie()).toEqual([])
+  })
+
+  it('sin sesión borra la cookie de sesión muerta y aterriza en /login', async () => {
+    mocks.auth.mockResolvedValue(null)
+
+    const response = await GET(request('authjs.session-token=token-borrado'))
+
+    expect(response.headers.get('location')).toBe('http://localhost/login')
+    const cookies = response.headers.getSetCookie()
+    expect(cookies).toHaveLength(1)
+    expect(cookies[0]).toMatch(/^authjs\.session-token=;/)
+    expect(cookies[0]).toMatch(/Expires=Thu, 01 Jan 1970/)
+  })
+
+  it('borra también los trozos y la variante __Secure- de producción', async () => {
+    mocks.auth.mockResolvedValue(null)
+
+    const response = await GET(
+      request(
+        '__Secure-authjs.session-token.0=a; __Secure-authjs.session-token.1=b; authjs.callback-url=/home',
+      ),
+    )
+
+    const cleared = response.headers.getSetCookie()
+    expect(cleared.map((value) => value.split('=')[0]).sort()).toEqual([
+      '__Secure-authjs.session-token.0',
+      '__Secure-authjs.session-token.1',
+    ])
+  })
+
+  it('sin cookies solo redirige, sin inventar Set-Cookie', async () => {
+    mocks.auth.mockResolvedValue(null)
+
+    const response = await GET(request())
+
+    expect(response.headers.get('location')).toBe('http://localhost/login')
+    expect(response.headers.getSetCookie()).toEqual([])
+  })
+})

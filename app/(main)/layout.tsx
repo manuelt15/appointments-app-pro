@@ -11,7 +11,11 @@ interface MainBusiness {
 
 export default async function MainLayout({ children }: { children: React.ReactNode }) {
   const session = await auth()
-  if (!session?.user?.id) redirect('/login')
+  // Sin identidad no hay área privada. Con estrategia JWT el token puede seguir
+  // firmado cuando la cuenta ya se borró, y entonces el proxy —que no consulta la
+  // base de datos— devuelve `/login` a `/home` y esto a `/login` sin fin. Esa ruta
+  // borra la cookie muerta y aterriza en `/login`, ya sin bucle.
+  if (!session?.user?.id) redirect('/api/session/expired')
 
   await connectDB()
   const business = await Business.findOne({ ownerId: session.user.id })
