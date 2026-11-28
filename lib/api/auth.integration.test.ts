@@ -109,6 +109,20 @@ suite('resolveAuth con API key contra Mongo', () => {
     expect(await resolveAuthRoute(request())).toBeNull()
   })
 
+  it('deja de autenticar cuando la cuenta está marcada en supresión', async () => {
+    // El borrado ya no empieza borrando `users`: marca la cuenta y la limpia
+    // después. Para las claves, una cuenta marcada es una cuenta que no está:
+    // si no, una clave seguiría abriendo el negocio mientras la supresión se
+    // termina (o queda pendiente de revisión).
+    await seedBusinessWithKey()
+    await client.db().collection('users').updateOne(
+      { _id: new ObjectId(OWNER_ID) },
+      { $set: { deletionStartedAt: new Date() } },
+    )
+
+    expect(await resolveAuthRoute(request())).toBeNull()
+  })
+
   it('deja de autenticar cuando el negocio ya no existe', async () => {
     const business = await seedBusinessWithKey()
 
