@@ -384,14 +384,15 @@ describe('DELETE /api/account', () => {
       data: { employees: 0, shifts: 0, apiKeys: 3 },
     })
 
-    // Dos barridos, el mismo filtro, y el segundo después de borrar la cuenta.
+    // Dos barridos, el mismo filtro, y el segundo antes de borrar la identidad:
+    // si ese barrido falla, la fila marcada sigue ahí y hay algo que reintentar.
     expect(mocks.apiKeyDeleteMany).toHaveBeenCalledTimes(2)
     expect(mocks.apiKeyDeleteMany.mock.calls[1][0]).toEqual({ businessId: BUSINESS_ID.toString() })
-    expect(mocks.apiKeyDeleteMany.mock.invocationCallOrder[1]).toBeGreaterThan(
+    expect(mocks.apiKeyDeleteMany.mock.invocationCallOrder[1]).toBeLessThan(
       mocks.usersDeleteOne.mock.invocationCallOrder[0],
     )
     expect(mocks.lockDeleteMany).toHaveBeenCalledTimes(2)
-    expect(mocks.lockDeleteMany.mock.invocationCallOrder[1]).toBeGreaterThan(
+    expect(mocks.lockDeleteMany.mock.invocationCallOrder[1]).toBeLessThan(
       mocks.usersDeleteOne.mock.invocationCallOrder[0],
     )
   })
@@ -461,7 +462,19 @@ describe('DELETE /api/account', () => {
     expect(mocks.lockDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.usersDeleteOne.mock.invocationCallOrder[0],
     )
-    // Y la identidad cae la última, cuando ya no queda dato colgando.
+    // Y la identidad cae la última de todas: después del segundo barrido.
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.apiKeyDeleteMany.mock.invocationCallOrder[1],
+    )
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.lockDeleteMany.mock.invocationCallOrder[1],
+    )
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.accountsDeleteMany.mock.invocationCallOrder[0],
+    )
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.sessionsDeleteMany.mock.invocationCallOrder[0],
+    )
     expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
       mocks.shiftDeleteMany.mock.invocationCallOrder[0],
     )

@@ -105,23 +105,37 @@ export async function markDeletionStarted(userId: string): Promise<void> {
 }
 
 /**
- * Borra las cuentas de proveedor, las sesiones y, al final, la identidad
- * (`users`). Idempotente: repetirlo no encuentra nada.
+ * Borra las cuentas de proveedor y las sesiones de la cuenta: las vías de acceso
+ * que el adaptador guarda fuera de `users`. No toca la identidad, que es lo que
+ * mantiene viva la marca de supresión.
  */
-export async function deleteAccountIdentity(userId: string): Promise<void> {
+export async function deleteAccessGrants(userId: string): Promise<void> {
   const db = (await clientPromise).db()
   const id = accountId(userId)
   await db.collection('accounts').deleteMany({ userId: id })
   await db.collection('sessions').deleteMany({ userId: id })
-  await db.collection<UserRow>('users').deleteOne({ _id: id })
 }
 
 /**
- * Barrido completo de un negocio y su cuenta, con la identidad al final.
+ * Borra la fila de la identidad (`users`). Es el último paso absoluto del
+ * barrido: mientras exista, la marca (`deletionStartedAt`) deja que
+ * `finishPendingDeletions()` retome lo que quedara a medias; borrarla antes
+ * dejaría trabajo pendiente sin nadie que lo reintentara.
+ */
+export async function deleteUserRow(userId: string): Promise<void> {
+  const db = (await clientPromise).db()
+  await db.collection<UserRow>('users').deleteOne({ _id: accountId(userId) })
+}
+
+/**
+ * Barrido completo de un negocio y su cuenta, con la identidad al final de todo.
  *
- * Dos barridos de claves y candados: el segundo, después de borrar la identidad,
- * alcanza una clave que se colara en un `POST /api/api-keys` ya autorizado
- * mientras se limpiaba. Idempotente: repetirlo solo devuelve ceros.
+ * Dos barridos de claves y candados: el segundo, justo antes de borrar la
+ * identidad, alcanza una clave que se colara en un `POST /api/api-keys` ya
+ * autorizado mientras se limpiaba. La fila de `users` se borra después de ese
+ * segundo barrido: si falla, la cuenta sigue marcada y la tarea programada
+ * puede terminar el trabajo en la pasada siguiente.
+ * Idempotente: repetirlo solo devuelve ceros.
  */
 export async function purgeAccountRecords(target: PurgeTarget): Promise<DeletionCounts> {
   const { userId, businessId, businessObjectId } = target
@@ -137,10 +151,15 @@ export async function purgeAccountRecords(target: PurgeTarget): Promise<Deletion
     await Business.deleteOne({ _id: businessObjectId, ownerId: userId })
   }
 
-  await deleteAccountIdentity(userId)
+  // Con la marca puesta estas sesiones ya no valen, pero se van antes del
+  // segundo barrido para no dejar acceso vivo si el proceso muere aquí.
+  await deleteAccessGrants(userId)
 
   counts.apiKeys += (await ApiKey.deleteMany({ businessId })).deletedCount
   await SchedulingLock.deleteMany(lockFilter(businessId))
+
+  // La identidad, la última. Hasta aquí la marca es lo que permite reintentar.
+  await deleteUserRow(userId)
 
   return counts
 }

@@ -406,14 +406,16 @@ suite('app/api/account contra Mongo', () => {
     expect(await Shift.countDocuments({ businessId: mine._id.toString() })).toBe(3)
   })
 
-  it('barre las claves y los candados con la cuenta ya marcada, y no borra su identidad hasta el final', async () => {
+  it('la identidad se borra después del segundo barrido: hasta ahí, la marca sigue viva', async () => {
     const { mine } = await seed()
     await signIn(OWNER_ID)
     const myId = mine._id.toString()
 
     // En cada barrido se mira el documento del usuario: tiene que seguir ahí,
     // marcado en supresión (el acceso ya está cortado), para poder terminar la
-    // limpieza si el proceso muere a mitad.
+    // limpieza si el proceso muere a mitad. También en el segundo barrido: si
+    // la identidad se borrara antes y ese barrido fallara, no quedaría fila
+    // marcada que reintentar y la tarea programada no vería nada.
     const usersLeft: number[] = []
     const marked: boolean[] = []
     const originalKeys = ApiKey.deleteMany.bind(ApiKey)
@@ -441,14 +443,54 @@ suite('app/api/account contra Mongo', () => {
       locks.mockRestore()
     }
 
-    // El primer barrido ve la fila viva y ya marcada; el segundo (el defensivo,
-    // después de borrar la identidad) ya no la encuentra. Ninguno se queda sin
-    // el corte de acceso.
-    expect(usersLeft).toEqual([1, 1, 0, 0])
-    expect(marked.slice(0, 2)).toEqual([true, true])
+    // Los dos barridos ven la fila viva y ya marcada: la identidad se borra
+    // después del segundo, así que mientras quede algo por hacer la marca sigue
+    // ahí y la limpieza pendiente puede retomarlo.
+    expect(usersLeft).toEqual([1, 1, 1, 1])
+    expect(marked).toEqual([true, true, true, true])
     expect(await ApiKey.countDocuments({ businessId: myId })).toBe(0)
     expect(await SchedulingLock.countDocuments({ key: new RegExp(`^${myId}:`) })).toBe(0)
+    // Y al final sí se va: no queda fila marcada de una cuenta ya limpia.
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+  })
+
+  it('si falla el segundo barrido, la cuenta sigue marcada y la limpieza la cierra en la pasada siguiente', async () => {
+    // El segundo barrido es el último paso que puede fallar con la identidad
+    // aún viva. Antes iba después de borrar `users`: un fallo aquí dejaba datos
+    // colgando sin fila marcada, y nadie los retomaba.
+    const { mine } = await seed()
+    await signIn(OWNER_ID)
+
+    const originalKeys = ApiKey.deleteMany.bind(ApiKey)
+    let sweeps = 0
+    const failing = vi.spyOn(ApiKey, 'deleteMany').mockImplementation((async (filter: unknown) => {
+      sweeps += 1
+      if (sweeps === 2) throw new Error('segundo barrido muerto')
+      return originalKeys(filter as never)
+    }) as never)
+
+    try {
+      await expect(removeAccount(deleteRequest(mine.name))).rejects.toThrow('segundo barrido muerto')
+    } finally {
+      failing.mockRestore()
+    }
+    expect(sweeps).toBe(2)
+
+    // La marca sigue en la base: hay algo que reintentar.
+    const row = await db.collection<{ deletionStartedAt?: Date }>('users').findOne({
+      _id: new ObjectId(OWNER_ID),
+    })
+    expect(row?.deletionStartedAt).toBeInstanceOf(Date)
+    // Y el acceso sigue cortado: el mismo token ya no entra.
+    expect((await removeAccount(deleteRequest(mine.name))).status).toBe(401)
+
+    // La tarea programada la cierra en la pasada siguiente.
+    const run = await finishPendingDeletions()
+
+    expect(run.completed).toEqual([OWNER_ID])
+    expect(run.pending).toEqual([])
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await Business.findById(mine._id).lean()).toBeNull()
   })
 
   it('una cuenta marcada en supresión ya no autentica, aunque su identidad siga en la base', async () => {
