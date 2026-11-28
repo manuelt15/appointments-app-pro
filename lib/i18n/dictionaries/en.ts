@@ -182,6 +182,32 @@ export const en: typeof es = {
   // Settings: logo row
   'settings.icons.worksWith': 'Works with',
 
+  // Settings: account deletion
+  'settings.account.title': 'Delete account',
+  'settings.account.intro': 'Deletes your account and everything in your business. It cannot be undone.',
+  'settings.account.open': 'Delete the account',
+  'settings.account.openHint': 'Download the working-time record before you confirm.',
+  'settings.account.dialogTitle': 'Delete your account?',
+  'settings.account.dialogDescription': 'This deletes your account and your business data for good.',
+  'settings.account.whatGoesTitle': 'What gets deleted',
+  'settings.account.whatGoesBody': 'Your business, its employees, its shifts and the API keys.',
+  'settings.account.whatGoesEmployees': 'Employees: {count}',
+  'settings.account.whatGoesShifts': 'Shifts: {count}',
+  'settings.account.whatStaysTitle': 'What does not change',
+  'settings.account.whatStaysBody':
+    'The account you sign in with stays untouched. If you sign in with Google, your Google account stays as it is.',
+  'settings.account.recordTitle': 'Download the working-time record first',
+  'settings.account.recordBody':
+    'The working-time record has to stay available to your staff and to the Labour Inspectorate. It disappears from here when you delete the account, so download it as a PDF first.',
+  'settings.account.recordLink': 'Go to the history to download it',
+  'settings.account.confirmLabel': 'Type the business name to confirm',
+  'settings.account.confirmHint': 'It has to match exactly: “{name}”.',
+  'settings.account.deleting': 'Deleting…',
+  'settings.account.confirm': 'Delete everything',
+  'settings.account.loading': 'Checking what is in your business',
+  'settings.account.loadError': 'Could not load your business data. Reload the page.',
+  'settings.account.deleteError': 'Could not delete the account',
+
   // Auth
   'auth.signIn': 'Sign in',
   'auth.signingIn': 'Signing in…',
@@ -204,6 +230,7 @@ export const en: typeof es = {
   'auth.login.footerLink': 'Create one',
   'auth.login.oauthReady': 'Google and GitHub will sign you in.',
   'auth.login.oauthNeedsConsent': 'Accept the privacy notice above to continue with Google or GitHub.',
+  'auth.accountDeleted': 'Account deleted. Your data is gone.',
   'auth.invalidCredentials': 'Invalid email or password',
   'auth.signInFailed': 'Sign in failed. Try again.',
   'auth.register.title': 'Create account',

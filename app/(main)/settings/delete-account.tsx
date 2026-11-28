@@ -1,0 +1,235 @@
+'use client'
+
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import Link from 'next/link'
+import { signOut } from 'next-auth/react'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { LoadingState } from '@/components/ui/loading-state'
+import { matchesBusinessName } from '@/lib/account/confirmation'
+import { useLocale } from '@/lib/i18n/client'
+
+export type AccountSummary = {
+  name: string
+  employees: number
+  shifts: number
+}
+
+/**
+ * Lo que el diálogo enseña y decide, sin Radix de por medio: así el orden del
+ * aviso y el estado del botón se pueden probar tal cual se montan.
+ */
+export function DeleteAccountDialogBody({
+  account,
+  loadError,
+  confirmName,
+  onConfirmNameChange,
+  onCancel,
+  onConfirm,
+  deleting,
+  error,
+  inputRef,
+}: {
+  account: AccountSummary | null
+  loadError: boolean
+  confirmName: string
+  onConfirmNameChange: (value: string) => void
+  onCancel: () => void
+  onConfirm: () => void
+  deleting: boolean
+  error: string
+  inputRef: RefObject<HTMLInputElement | null>
+}) {
+  const { t } = useLocale()
+  const matches = account ? matchesBusinessName(account.name, confirmName) : false
+
+  return (
+    <>
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium">{t('settings.account.whatGoesTitle')}</h3>
+        <p className="text-sm text-body">{t('settings.account.whatGoesBody')}</p>
+        {loadError ? (
+          <p role="alert" className="text-sm text-destructive">{t('settings.account.loadError')}</p>
+        ) : account ? (
+          <ul className="space-y-1 text-sm text-body">
+            <li>{t('settings.account.whatGoesEmployees', { count: account.employees })}</li>
+            <li>{t('settings.account.whatGoesShifts', { count: account.shifts })}</li>
+          </ul>
+        ) : (
+          <LoadingState label={t('settings.account.loading')} />
+        )}
+      </div>
+
+      <div className="space-y-1">
+        <h3 className="text-sm font-medium">{t('settings.account.whatStaysTitle')}</h3>
+        <p className="text-sm text-body">{t('settings.account.whatStaysBody')}</p>
+      </div>
+
+      <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
+        <h3 className="text-sm font-medium">{t('settings.account.recordTitle')}</h3>
+        <p className="text-sm text-body">{t('settings.account.recordBody')}</p>
+        <Link
+          href="/history"
+          className="rounded-sm text-sm text-link underline-offset-4 outline-none can-hover:hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
+        >
+          {t('settings.account.recordLink')}
+        </Link>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="delete-account-confirm">{t('settings.account.confirmLabel')}</Label>
+        <Input
+          id="delete-account-confirm"
+          ref={inputRef}
+          value={confirmName}
+          onChange={(event) => onConfirmNameChange(event.target.value)}
+          autoComplete="off"
+          aria-describedby={account ? 'delete-account-confirm-hint' : undefined}
+        />
+        {account && (
+          <p id="delete-account-confirm-hint" className="text-sm text-body">
+            {t('settings.account.confirmHint', { name: account.name })}
+          </p>
+        )}
+      </div>
+
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={deleting}>
+          {t('common.cancel')}
+        </Button>
+        <Button type="button" variant="destructive" onClick={onConfirm} disabled={!matches || deleting || loadError}>
+          {deleting ? t('settings.account.deleting') : t('settings.account.confirm')}
+        </Button>
+      </DialogFooter>
+    </>
+  )
+}
+
+export function DeleteAccountSection() {
+  const { t } = useLocale()
+  const [open, setOpen] = useState(false)
+  const [account, setAccount] = useState<AccountSummary | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [confirmName, setConfirmName] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function load() {
+      try {
+        const response = await fetch('/api/account', { signal: controller.signal })
+        if (!response.ok) throw new Error('account')
+        const data = await response.json()
+        setAccount({
+          name: data.data.name,
+          employees: data.data.employees,
+          shifts: data.data.shifts,
+        })
+      } catch (loadFailure) {
+        if (loadFailure instanceof DOMException && loadFailure.name === 'AbortError') return
+        setLoadError(true)
+      }
+    }
+
+    load()
+    return () => controller.abort()
+  }, [])
+
+  function openDialog() {
+    setConfirmName('')
+    setError('')
+    setOpen(true)
+  }
+
+  async function deleteAccount() {
+    if (!account || !matchesBusinessName(account.name, confirmName)) return
+    setDeleting(true)
+    setError('')
+
+    try {
+      const response = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmName }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error ?? t('settings.account.deleteError'))
+      // La sesión se cierra con la cuenta: ya no hay usuario al que volver.
+      await signOut({ callbackUrl: '/login?deleted=1' })
+    } catch (deleteFailure) {
+      setError(deleteFailure instanceof Error ? deleteFailure.message : t('settings.account.deleteError'))
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="delete-account-title"
+      className="mt-6 space-y-4 rounded-lg border border-destructive/40 bg-card p-5 sm:p-6"
+    >
+      <div className="space-y-2">
+        <h2 id="delete-account-title" className="text-base font-semibold">
+          {t('settings.account.title')}
+        </h2>
+        <p className="max-w-prose text-sm text-body">{t('settings.account.intro')}</p>
+      </div>
+      <div className="space-y-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="border-destructive text-destructive can-hover:hover:bg-destructive/10"
+          onClick={openDialog}
+        >
+          {t('settings.account.open')}
+        </Button>
+        <p className="max-w-prose text-sm text-body">{t('settings.account.openHint')}</p>
+      </div>
+
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!deleting) setOpen(nextOpen)
+        }}
+      >
+        <DialogContent
+          className="sm:max-w-md"
+          // El foco entra en el campo del nombre, nunca en el botón que borra.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            inputRef.current?.focus()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t('settings.account.dialogTitle')}</DialogTitle>
+            <DialogDescription>{t('settings.account.dialogDescription')}</DialogDescription>
+          </DialogHeader>
+          <DeleteAccountDialogBody
+            account={account}
+            loadError={loadError}
+            confirmName={confirmName}
+            onConfirmNameChange={setConfirmName}
+            onCancel={() => setOpen(false)}
+            onConfirm={deleteAccount}
+            deleting={deleting}
+            error={error}
+            inputRef={inputRef}
+          />
+        </DialogContent>
+      </Dialog>
+    </section>
+  )
+}

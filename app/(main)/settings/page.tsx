@@ -11,6 +11,7 @@ import { LoadingState } from '@/components/ui/loading-state'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ConnectAgentGuide } from '@/components/settings/ConnectAgentGuide'
 import { expiryLabel, lastUsedLabel } from '@/components/settings/api-key-status'
+import { DeleteAccountSection } from './delete-account'
 import { t as translate } from '@/lib/i18n/translate'
 import { useLocale } from '@/lib/i18n/client'
 import type { ApiKey } from '@/types'
@@ -306,6 +307,8 @@ export default function SettingsPage() {
 
           <ConnectAgentGuide origin={origin} />
         </div>
+
+        <DeleteAccountSection />
       </div>
 
       <ConfirmDialog

@@ -180,6 +180,32 @@ export const es = {
   // Ajustes: fila de logos
   'settings.icons.worksWith': 'Funciona con',
 
+  // Ajustes: borrado de la cuenta
+  'settings.account.title': 'Borrar cuenta',
+  'settings.account.intro': 'Borra tu cuenta y todo lo que hay en tu negocio. No se puede deshacer.',
+  'settings.account.open': 'Borrar la cuenta',
+  'settings.account.openHint': 'Antes de confirmar, descarga el registro de jornada.',
+  'settings.account.dialogTitle': '¿Borrar tu cuenta?',
+  'settings.account.dialogDescription': 'Esto borra tu cuenta y los datos de tu negocio para siempre.',
+  'settings.account.whatGoesTitle': 'Qué se borra',
+  'settings.account.whatGoesBody': 'Tu negocio, sus empleados, sus turnos y las claves de API.',
+  'settings.account.whatGoesEmployees': 'Empleados: {count}',
+  'settings.account.whatGoesShifts': 'Turnos: {count}',
+  'settings.account.whatStaysTitle': 'Qué no cambia',
+  'settings.account.whatStaysBody':
+    'La cuenta con la que entras no se toca. Si entras con Google, tu cuenta de Google sigue igual.',
+  'settings.account.recordTitle': 'Descarga antes el registro de jornada',
+  'settings.account.recordBody':
+    'El registro de jornada tiene que estar a disposición de tu plantilla y de la Inspección de Trabajo. Al borrar la cuenta desaparece de aquí, así que descárgalo antes en PDF.',
+  'settings.account.recordLink': 'Ir al historial para descargarlo',
+  'settings.account.confirmLabel': 'Escribe el nombre del negocio para confirmar',
+  'settings.account.confirmHint': 'Tiene que coincidir exactamente con «{name}».',
+  'settings.account.deleting': 'Borrando…',
+  'settings.account.confirm': 'Borrar todo',
+  'settings.account.loading': 'Comprobando lo que hay en tu negocio',
+  'settings.account.loadError': 'No se han podido cargar los datos de tu negocio. Recarga la página.',
+  'settings.account.deleteError': 'No se ha podido borrar la cuenta',
+
   // Acceso
   'auth.signIn': 'Entrar',
   'auth.signingIn': 'Entrando…',
@@ -202,6 +228,7 @@ export const es = {
   'auth.login.footerLink': 'Crea una',
   'auth.login.oauthReady': 'Google y GitHub te dejarán entrar.',
   'auth.login.oauthNeedsConsent': 'Acepta el aviso de privacidad de arriba para continuar con Google o GitHub.',
+  'auth.accountDeleted': 'Cuenta borrada. Tus datos ya no están.',
   'auth.invalidCredentials': 'Correo o contraseña incorrectos',
   'auth.signInFailed': 'No se ha podido entrar. Inténtalo de nuevo.',
   'auth.register.title': 'Crear cuenta',

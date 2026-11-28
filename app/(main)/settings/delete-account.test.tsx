@@ -1,0 +1,113 @@
+import { createElement, createRef } from 'react'
+import type { ReactNode } from 'react'
+import { readFileSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+import { renderInLocale } from '@/lib/i18n/test-locale'
+import { DeleteAccountDialogBody, DeleteAccountSection } from './delete-account'
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
+vi.mock('next-auth/react', () => ({ signOut: vi.fn() }))
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children: ReactNode }) =>
+    createElement('a', { href }, children),
+}))
+
+const ACCOUNT = { name: 'Bar Pepe', employees: 3, shifts: 42 }
+
+function body(confirmName: string, overrides: Partial<Parameters<typeof DeleteAccountDialogBody>[0]> = {}) {
+  return renderInLocale(
+    'es',
+    createElement(DeleteAccountDialogBody, {
+      account: ACCOUNT,
+      loadError: false,
+      confirmName,
+      onConfirmNameChange: () => {},
+      onCancel: () => {},
+      onConfirm: () => {},
+      deleting: false,
+      error: '',
+      inputRef: createRef<HTMLInputElement>(),
+      ...overrides,
+    }),
+  )
+}
+
+function buttons(html: string) {
+  return html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []
+}
+
+function confirmButton(html: string) {
+  return buttons(html).find((button) => button.includes('Borrar todo'))
+}
+
+function visibleText(html: string) {
+  return html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ')
+}
+
+describe('sección de borrado de cuenta en Ajustes', () => {
+  it('ofrece un botón destructivo de borde rojo y fondo transparente, nunca el primario', () => {
+    const html = renderInLocale('es', createElement(DeleteAccountSection))
+
+    const button = buttons(html).find((candidate) => candidate.includes('Borrar la cuenta'))
+    expect(button).toBeDefined()
+    expect(button).toContain('text-destructive')
+    expect(button).toContain('border-destructive')
+    expect(button).not.toMatch(/data-variant="default"/)
+    expect(button).not.toContain('bg-primary')
+  })
+
+  it('monta el diálogo existente de components/ui/dialog con foco en el campo, no en el botón destructivo', () => {
+    const source = readFileSync('app/(main)/settings/delete-account.tsx', 'utf8')
+
+    expect(source).toContain("from '@/components/ui/dialog'")
+    expect(source).toMatch(/<Dialog\b/)
+    expect(source).toMatch(/<DialogContent\b/)
+    expect(source).toContain('onOpenAutoFocus')
+    expect(source).toContain('event.preventDefault()')
+    expect(source).toContain('inputRef.current?.focus()')
+  })
+})
+
+describe('cuerpo del diálogo de borrado', () => {
+  it('enseña los números reales del negocio y el enlace a la exportación que ya existe', () => {
+    const html = body('')
+    const text = visibleText(html)
+
+    expect(text).toContain('Empleados: 3')
+    expect(text).toContain('Turnos: 42')
+    expect(html).toContain('href="/history"')
+
+    // Qué se borra, qué no cambia, el aviso del registro y el campo, en ese orden.
+    const goes = text.indexOf('Empleados: 3')
+    const stays = text.indexOf('Qué no cambia')
+    const record = text.indexOf('registro de jornada')
+    const field = text.indexOf('Escribe el nombre del negocio')
+    expect(goes).toBeGreaterThan(-1)
+    expect(stays).toBeGreaterThan(goes)
+    expect(record).toBeGreaterThan(stays)
+    expect(field).toBeGreaterThan(record)
+  })
+
+  it('deja el botón de borrar desactivado hasta que el nombre coincide exactamente', () => {
+    expect(confirmButton(body(''))).toMatch(/\sdisabled(=""|\s|>)/)
+    expect(confirmButton(body('Bar'))).toMatch(/\sdisabled(=""|\s|>)/)
+    expect(confirmButton(body('bar pepe'))).toMatch(/\sdisabled(=""|\s|>)/)
+  })
+
+  it('activa el botón con el nombre exacto, con o sin espacios alrededor', () => {
+    expect(confirmButton(body('Bar Pepe'))).not.toMatch(/\sdisabled(=""|\s|>)/)
+    expect(confirmButton(body('  Bar Pepe  '))).not.toMatch(/\sdisabled(=""|\s|>)/)
+  })
+
+  it('no deja confirmar mientras no hay datos del negocio o hay un error', () => {
+    expect(confirmButton(body('Bar Pepe', { account: null }))).toMatch(/\sdisabled(=""|\s|>)/)
+    expect(confirmButton(body('Bar Pepe', { loadError: true }))).toMatch(/\sdisabled(=""|\s|>)/)
+  })
+
+  it('enseña el error real de la ruta cuando falla el borrado', () => {
+    const html = body('Bar Pepe', { error: 'Sesión caducada: vuelve a entrar.' })
+
+    expect(html).toContain('role="alert"')
+    expect(visibleText(html)).toContain('Sesión caducada: vuelve a entrar.')
+  })
+})

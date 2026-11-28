@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { signIn } from 'next-auth/react'
@@ -19,6 +19,13 @@ export default function LoginPage() {
   const [consent, setConsent] = useState(false)
   const [loading, setLoading] = useState(false)
   const router = useRouter()
+  // Tras borrar la cuenta, el cierre de sesión vuelve aquí con ?deleted=1. Se
+  // lee del navegador al montar y no en el servidor, que no ve la query.
+  const accountDeleted = useSyncExternalStore(
+    () => () => {},
+    () => new URLSearchParams(window.location.search).get('deleted') === '1',
+    () => false,
+  )
 
   function handleConsentChange(checked: boolean) {
     setConsent(checked)
@@ -63,6 +70,11 @@ export default function LoginPage() {
       subtitle={t('auth.login.subtitle')}
       footer={<>{t('auth.login.footerQuestion')}<Link href="/register" className="text-link underline-offset-4 can-hover:hover:underline">{t('auth.login.footerLink')}</Link></>}
     >
+      {accountDeleted && (
+        <p role="status" className="rounded-sm border bg-muted px-3 py-2 text-sm text-foreground">
+          {t('auth.accountDeleted')}
+        </p>
+      )}
       <PrivacyConsent checked={consent} onChange={handleConsentChange} />
       <OAuthButtons
         callbackUrl="/home"
