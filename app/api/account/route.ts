@@ -57,14 +57,20 @@ export async function GET() {
   // a mano o un borrado anterior murió a mitad) y lo único que queda es cerrar
   // la cuenta. El diálogo necesita saberlo para no pedir un nombre que ya no
   // existe. El caso normal no cambia.
-  if (!business) return apiSuccess({ orphan: true, name: null, employees: 0, shifts: 0 })
+  //
+  // Los números se cuentan igual en los dos casos: el `DELETE` borra los
+  // empleados y turnos que cuelgan del `businessId`, también cuando el
+  // documento del negocio ya no está, así que decir ceros aquí sería mentir
+  // sobre lo que se lleva por delante.
+  const businessId = business ? business._id.toString() : await userBusinessId(session.user.id)
+  if (!businessId) return apiSuccess({ orphan: true, name: null, employees: 0, shifts: 0 })
 
-  const businessId = business._id.toString()
   const [employees, shifts] = await Promise.all([
     Employee.countDocuments({ businessId }),
     Shift.countDocuments({ businessId }),
   ])
 
+  if (!business) return apiSuccess({ orphan: true, name: null, employees, shifts })
   return apiSuccess({ name: business.name, employees, shifts })
 }
 

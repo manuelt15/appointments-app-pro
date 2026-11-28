@@ -145,9 +145,15 @@ describe('cuenta huérfana: el negocio ya no existe', () => {
     expect(text).not.toContain('Escribe el nombre del negocio')
   })
 
-  it('no ofrece descargar un registro de jornada que ya no existe', () => {
-    const html = body('', { account: ORPHAN })
+  it('avisa de la descarga también en la huérfana, y enseña lo que de verdad se lleva', () => {
+    // El `DELETE` sí borra los empleados y turnos que cuelgan de
+    // `users.businessId`: el aviso y los números tienen que estar aquí igual.
+    const html = body('', { account: { ...ORPHAN, employees: 2, shifts: 3 } })
+    const text = visibleText(html)
 
-    expect(visibleText(html)).not.toContain('Descarga antes el registro de jornada')
+    expect(text).toContain('Descarga antes el registro de jornada')
+    expect(html).toContain('href="/history"')
+    expect(text).toContain('Empleados: 2')
+    expect(text).toContain('Turnos: 3')
   })
 })

@@ -69,13 +69,14 @@ export function DeleteAccountDialogBody({
         <p className="text-sm text-body">{t('settings.account.whatGoesBody')}</p>
         {loadError ? (
           <p role="alert" className="text-sm text-destructive">{t('settings.account.loadError')}</p>
-        ) : account?.orphan ? (
-          <p className="text-sm text-body">{t('settings.account.orphanLine')}</p>
         ) : account ? (
-          <ul className="space-y-1 text-sm text-body">
-            <li>{t('settings.account.whatGoesEmployees', { count: account.employees })}</li>
-            <li>{t('settings.account.whatGoesShifts', { count: account.shifts })}</li>
-          </ul>
+          <>
+            {account.orphan && <p className="text-sm text-body">{t('settings.account.orphanLine')}</p>}
+            <ul className="space-y-1 text-sm text-body">
+              <li>{t('settings.account.whatGoesEmployees', { count: account.employees })}</li>
+              <li>{t('settings.account.whatGoesShifts', { count: account.shifts })}</li>
+            </ul>
+          </>
         ) : (
           <LoadingState label={t('settings.account.loading')} />
         )}
@@ -86,19 +87,18 @@ export function DeleteAccountDialogBody({
         <p className="text-sm text-body">{t('settings.account.whatStaysBody')}</p>
       </div>
 
-      {/* Sin negocio no hay registro de jornada que descargar: sobra el aviso. */}
-      {!account?.orphan && (
-        <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
-          <h3 className="text-sm font-medium">{t('settings.account.recordTitle')}</h3>
-          <p className="text-sm text-body">{t('settings.account.recordBody')}</p>
-          <Link
-            href="/history"
-            className="rounded-sm text-sm text-link underline-offset-4 outline-none can-hover:hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
-          >
-            {t('settings.account.recordLink')}
-          </Link>
-        </div>
-      )}
+      {/* El aviso también en la huérfana: empleados y turnos siguen ahí hasta
+          que el `DELETE` los borre, y el registro de jornada se va con ellos. */}
+      <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
+        <h3 className="text-sm font-medium">{t('settings.account.recordTitle')}</h3>
+        <p className="text-sm text-body">{t('settings.account.recordBody')}</p>
+        <Link
+          href="/history"
+          className="rounded-sm text-sm text-link underline-offset-4 outline-none can-hover:hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
+        >
+          {t('settings.account.recordLink')}
+        </Link>
+      </div>
 
       {/* La cuenta huérfana se cierra sin escribir nada: no hay nombre que comparar. */}
       {!account?.orphan && (

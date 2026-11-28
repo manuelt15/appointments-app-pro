@@ -387,4 +387,22 @@ describe('GET /api/account', () => {
     expect(mocks.employeeCount).not.toHaveBeenCalled()
     expect(mocks.shiftCount).not.toHaveBeenCalled()
   })
+
+  it('con la cuenta huérfana cuenta lo que de verdad cuelga del negocio que se anotó', async () => {
+    // El `DELETE` sí borra los hijos que apuntan a `users.businessId`: decir
+    // cero empleados y cero turnos era mentir sobre lo que se destruye.
+    findOneReturns(null)
+    mocks.usersFindOne.mockResolvedValue({ businessId: OTHER_BUSINESS_ID })
+    mocks.employeeCount.mockResolvedValue(2)
+    mocks.shiftCount.mockResolvedValue(3)
+
+    const response = await GET()
+
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { orphan: true, name: null, employees: 2, shifts: 3 },
+    })
+    expect(mocks.employeeCount).toHaveBeenCalledWith({ businessId: OTHER_BUSINESS_ID })
+    expect(mocks.shiftCount).toHaveBeenCalledWith({ businessId: OTHER_BUSINESS_ID })
+  })
 })

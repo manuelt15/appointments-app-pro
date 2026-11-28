@@ -444,11 +444,13 @@ suite('app/api/account contra Mongo', () => {
       })
     })
 
-    it('con la cuenta huérfana responde 200 con orphan, no 404', async () => {
+    it('con la cuenta huérfana responde 200 con orphan y los números reales, no 404', async () => {
       const { mine } = await seed()
       await signIn(OWNER_ID)
       // El negocio ya no está y solo queda cerrar la cuenta: el diálogo tiene
-      // que poder abrirse, y un 404 lo dejaba en error.
+      // que poder abrirse, y un 404 lo dejaba en error. Los empleados y turnos
+      // siguen colgando de `users.businessId` y el borrado se los lleva, así
+      // que el diálogo los cuenta.
       await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
 
       const response = await readAccount()
@@ -456,7 +458,7 @@ suite('app/api/account contra Mongo', () => {
       expect(response.status).toBe(200)
       expect(await response.json()).toEqual({
         success: true,
-        data: { orphan: true, name: null, employees: 0, shifts: 0 },
+        data: { orphan: true, name: null, employees: 2, shifts: 3 },
       })
     })
 
