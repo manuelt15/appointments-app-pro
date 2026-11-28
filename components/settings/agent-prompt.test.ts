@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { en } from '@/lib/i18n/dictionaries/en'
 import { es } from '@/lib/i18n/dictionaries/es'
 import type { Locale } from '@/lib/i18n/locales'
+import { MCP_SERVER_NAME } from '@/lib/mcp/server-name'
 import { agentPrompt } from './agent-prompt'
 
 const ORIGIN = 'https://app.example.com'
@@ -25,7 +26,7 @@ function jsonBlock(prompt: string): string {
 
 const EXPECTED_JSON = `{
   "mcpServers": {
-    "turnos": {
+    "${MCP_SERVER_NAME}": {
       "command": "node",
       "args": ["./mcp/dist/index.js"],
       "env": {
@@ -82,7 +83,7 @@ describe('agentPrompt', () => {
     expect(jsonBlock(prompt)).toBe(EXPECTED_JSON)
     expect(JSON.parse(jsonBlock(prompt))).toEqual({
       mcpServers: {
-        turnos: {
+        [MCP_SERVER_NAME]: {
           command: 'node',
           args: ['./mcp/dist/index.js'],
           env: { MCP_API_URL: ORIGIN, MCP_API_KEY: 'PASTE_THE_API_KEY_HERE' },
@@ -106,7 +107,7 @@ describe('agentPrompt', () => {
   })
 
   it('names the MCP server turnos', () => {
-    expect(JSON.parse(jsonBlock(agentPrompt('es', ORIGIN)))).toHaveProperty('mcpServers.turnos')
+    expect(JSON.parse(jsonBlock(agentPrompt('es', ORIGIN)))).toHaveProperty(`mcpServers.${MCP_SERVER_NAME}`)
   })
 
   // Lo que se copia y el fichero del que lee el agente no pueden llamar distinto al servidor:
@@ -116,7 +117,7 @@ describe('agentPrompt', () => {
       mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }>
     }
     const names = Object.keys(local.mcpServers)
-    expect(names).toEqual(['turnos'])
+    expect(names).toEqual([MCP_SERVER_NAME])
 
     const promptConfig = JSON.parse(jsonBlock(agentPrompt('es', ORIGIN)))
     const sameFileWithLocalValues = {

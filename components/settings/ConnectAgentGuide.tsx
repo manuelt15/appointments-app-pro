@@ -22,6 +22,7 @@ import { Hand } from 'lucide-react'
 import { AgentSetupPrompt } from '@/components/settings/AgentSetupPrompt'
 import { useLocale } from '@/lib/i18n/client'
 import { richText } from '@/lib/i18n/rich'
+import { MCP_SERVER_NAME } from '@/lib/mcp/server-name'
 
 export function ConnectAgentGuide({ origin }: { origin: string }) {
   const { t } = useLocale()
@@ -118,7 +119,7 @@ function mcpJson(origin: string): string {
   return JSON.stringify(
     {
       mcpServers: {
-        turnos: {
+        [MCP_SERVER_NAME]: {
           command: 'node',
           args: ['./mcp/dist/index.js'],
           env: {

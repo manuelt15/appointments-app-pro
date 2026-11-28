@@ -12,12 +12,13 @@
  */
 import { t } from '@/lib/i18n/translate'
 import type { Locale } from '@/lib/i18n/locales'
+import { MCP_SERVER_NAME } from '@/lib/mcp/server-name'
 
 /** `.mcp.json` exactly as the agent has to write it, in any language. */
 function mcpConfig(origin: string): string {
   return `{
   "mcpServers": {
-    "turnos": {
+    "${MCP_SERVER_NAME}": {
       "command": "node",
       "args": ["./mcp/dist/index.js"],
       "env": {

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderInLocale } from '@/lib/i18n/test-locale'
 import { ConnectAgentGuide } from './ConnectAgentGuide'
 import { AgentSetupPrompt } from './AgentSetupPrompt'
+import { MCP_SERVER_NAME } from '@/lib/mcp/server-name'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -92,7 +93,7 @@ describe('the prompt keeps the JSON and the commands in both languages', () => {
       return text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
     }
     expect(jsonBlock('es')).toBe(jsonBlock('en'))
-    expect(jsonBlock('es')).toContain('turnos')
+    expect(jsonBlock('es')).toContain(MCP_SERVER_NAME)
     expect(jsonBlock('es')).toContain('MCP_API_URL')
   })
 })
