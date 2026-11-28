@@ -26,7 +26,7 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-// El adaptador de NextAuth guarda `_id`, `userId` y company como ObjectId. La
+// El adaptador de NextAuth guarda `_id`, `userId` y company como ObjectId; la
 // conversión vive en lib/account/user-record.ts, junto al resto de lo que sabe
 // de la colección `users`.
 
@@ -54,8 +54,10 @@ export async function GET() {
 }
 
 // La cuenta de acceso de NextAuth: `accounts`, `sessions` y `users`. Vivir aquí
-// y no dentro de la rama del negocio es lo que hace la operación idempotente:
-// se ejecuta siempre, aunque el negocio ya no exista.
+// y no dentro de la rama del negocio es lo que hace la operación idempotente —
+// se ejecuta siempre, aunque el negocio ya no exista— y es también el paso que
+// corta el acceso: en cuanto desaparece el `users._id`, el callback `jwt` deja
+// de dar sesión.
 async function deleteAccountRecords(userId: string) {
   const client = await clientPromise
   const db = client.db()
@@ -109,8 +111,14 @@ export async function DELETE(request: NextRequest) {
     businessId = await userBusinessId(userId)
   }
 
-  // Primero lo que cuelga del negocio, después el negocio y por último la cuenta
-  // de acceso.
+  // Primero la cuenta de acceso, después los hijos y el negocio. Con la
+  // comprobación de existencia del callback `jwt` (lib/auth/session-user.ts)
+  // esto corta el acceso al instante, así que ninguna petición que aún no haya
+  // pasado la autorización entra mientras se limpia. Si el proceso muere a
+  // mitad queda basura sin dueño y sin acceso —el fallo barato—, nunca una
+  // cuenta viva sin datos.
+  await deleteAccountRecords(userId)
+
   if (businessId) {
     // Todos los filtros llevan `businessId`: ningún documento de otro negocio
     // entra en el borrado.
@@ -125,9 +133,7 @@ export async function DELETE(request: NextRequest) {
     counts.apiKeys = apiKeys.deletedCount
   }
 
-  await deleteAccountRecords(userId)
-
-  // Repetir la llamada deja estos mismos ceros sin error: la segunda vez el
-  // negocio ya no está y los borrados no encuentran nada.
+  // Repetir la llamada con una sesión que aún resuelva deja estos mismos ceros
+  // sin error: el segundo intento ya no encuentra negocio ni hijos.
   return apiSuccess(counts)
 }

@@ -40,7 +40,9 @@ export async function userStillExists(userId: string): Promise<boolean> {
  *
  * Devolver `null` no es un adorno: Auth.js limpia la cookie de sesión y deja
  * `auth()` sin sesión, así que toda ruta que ya exigía `session.user.id`
- * responde 401 sin tocar ninguna ruta, y el layout de `(main)` manda al login.
+ * responde 401 sin tocar ninguna ruta, y el layout de `(main)` manda al login
+ * a través de `app/api/session/expired`, que borra la cookie muerta (un
+ * componente de servidor no puede hacerlo y el proxy la resucitaría).
  */
 export async function jwtWithExistenceCheck({ token, user, account }: JwtParams) {
   if (user) token.id = user.id

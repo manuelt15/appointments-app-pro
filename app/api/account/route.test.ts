@@ -244,26 +244,58 @@ describe('DELETE /api/account', () => {
     }
 
     const order = [
+      mocks.usersDeleteOne,
       mocks.apiKeyDeleteMany,
       mocks.lockDeleteMany,
       mocks.shiftDeleteMany,
       mocks.employeeDeleteMany,
       mocks.businessDeleteOne,
-      mocks.usersDeleteOne,
     ].map((remove) => remove.mock.invocationCallOrder[0])
     expect(order).toEqual([...order].sort((a, b) => a - b))
   })
 
-  it('borra el usuario de NextAuth con sus accounts y sus sessions, en último lugar', async () => {
+  it('corta el acceso antes de tocar nada: la cuenta se borra primero y el negocio el último', async () => {
     await DELETE(deleteRequest())
 
     const userId = new ObjectId(OWNER)
     expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId })
     expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId })
     expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: userId })
-    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
-      mocks.businessDeleteOne.mock.invocationCallOrder[0],
+
+    // Una petición que ya pasó la autorización no puede seguir entrando mientras
+    // se limpia: la cuenta de acceso cae antes que los datos que dependen de ella.
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.apiKeyDeleteMany.mock.invocationCallOrder[0],
     )
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.employeeDeleteMany.mock.invocationCallOrder[0],
+    )
+    expect(mocks.businessDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.employeeDeleteMany.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('sigue siendo reintentable: con sesión que aún resuelve, la segunda llamada no falla', async () => {
+    // Modela el reintento de una llamada que ya había pasado la autorización: la
+    // cuenta se fue en el primer intento, así que no queda nada que borrar y la
+    // respuesta son ceros, no un error.
+    mocks.businessFindOne
+      .mockReturnValueOnce({ lean: async () => storedBusiness() })
+      .mockReturnValue({ lean: async () => null })
+    mocks.usersFindOne.mockResolvedValue({ businessId: OTHER_BUSINESS_ID })
+    mocks.apiKeyDeleteMany.mockResolvedValueOnce({ deletedCount: 1 }).mockResolvedValue({ deletedCount: 0 })
+    mocks.shiftDeleteMany.mockResolvedValueOnce({ deletedCount: 3 }).mockResolvedValue({ deletedCount: 0 })
+    mocks.employeeDeleteMany.mockResolvedValueOnce({ deletedCount: 2 }).mockResolvedValue({ deletedCount: 0 })
+
+    const first = await DELETE(deleteRequest())
+    const second = await DELETE(deleteRequest())
+
+    expect(first.status).toBe(200)
+    expect(await first.json()).toEqual({ success: true, data: { employees: 2, shifts: 3, apiKeys: 1 } })
+    expect(second.status).toBe(200)
+    expect(await second.json()).toEqual({ success: true, data: { employees: 0, shifts: 0, apiKeys: 0 } })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledTimes(2)
+    expect(mocks.employeeDeleteMany).toHaveBeenCalledTimes(2)
   })
 })
 

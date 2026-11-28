@@ -291,6 +291,31 @@ suite('DELETE /api/account contra Mongo', () => {
     expect(await Business.findById(theirs._id).lean()).not.toBeNull()
   })
 
+  it('si el proceso muere al limpiar los hijos, no queda una cuenta viva: solo basura sin acceso', async () => {
+    const { mine } = await seed()
+    await signIn(OWNER_ID)
+
+    // Fallo inyectado justo después de borrar la cuenta de acceso: lo que queda
+    // en la base son hijos sin dueño, y el mismo token ya no puede entrar.
+    const { Employee } = await import('@/lib/mongodb/models/Employee')
+    const failing = vi.spyOn(Employee, 'deleteMany').mockRejectedValueOnce(new Error('proceso muerto'))
+    let failed = false
+    try {
+      await removeAccount(deleteRequest(mine.name))
+    } catch {
+      failed = true
+    } finally {
+      failing.mockRestore()
+    }
+
+    expect(failed).toBe(true)
+    // La cuenta de acceso ya no está: es lo primero que se borra.
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    // Y el acceso está cortado aunque queden turnos y empleados sin dueño.
+    expect(await removeAccount(deleteRequest(mine.name))).toHaveProperty('status', 401)
+    expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBeGreaterThan(0)
+  })
+
   it('repetir la llamada no revive nada: la cuenta ya no existe y responde 401', async () => {
     const { mine, theirs } = await seed()
     await signIn(OWNER_ID)
