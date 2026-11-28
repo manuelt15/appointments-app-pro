@@ -7,9 +7,8 @@
  * The prompt does the setup work. Below it we say what the agent will be able
  * to do and what to try, so nobody has to guess if it worked.
  *
- * The prompt itself is English on purpose: it is read by an agent, not by the
- * person, and `agent-prompt.ts` keeps it that way. Only the text around it is
- * translated.
+ * The prompt follows the language of the session: its prose is translated in
+ * `agent-prompt.ts`, while the JSON and the commands stay identical in both.
  */
 import { Copy } from 'lucide-react'
 import { toast } from 'sonner'
@@ -30,8 +29,8 @@ const WHAT_IT_CAN_DO = [
 const WHAT_TO_TRY = ['settings.prompt.try1', 'settings.prompt.try2', 'settings.prompt.try3']
 
 export function AgentSetupPrompt({ origin }: { origin: string }) {
-  const { t } = useLocale()
-  const prompt = agentPrompt(origin)
+  const { t, locale } = useLocale()
+  const prompt = agentPrompt(locale, origin)
   const promptLabel = t('settings.prompt.label')
 
   async function copyPrompt() {

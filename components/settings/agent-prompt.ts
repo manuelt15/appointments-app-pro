@@ -2,16 +2,20 @@
  * The prompt a person copies into their agent (Claude Code, Cursor, Codex,
  * any agent that can run commands) so the agent sets the MCP server up.
  *
- * It is plain text on purpose: it is meant to be pasted as is. The only
- * variable part is the address of this app, so the agent never has to guess
- * where to point the server.
+ * It is plain text on purpose: it is meant to be pasted as is. The prose comes
+ * from the dictionaries (`settings.agentPrompt.*`) in the language of the
+ * session. The `.mcp.json` block, the variable names, the commands and the
+ * paths stay here, untranslated: a translated JSON breaks the copy and paste.
+ *
+ * The only variable part besides the language is the address of this app, so
+ * the agent never has to guess where to point the server.
  */
-export function agentPrompt(origin: string): string {
-  return `Set up the MCP server for this shift schedule app. Work in the project root and do these steps in order.
+import { t } from '@/lib/i18n/translate'
+import type { Locale } from '@/lib/i18n/locales'
 
-1. Create a file named .mcp.json in the project root with exactly this content:
-
-{
+/** `.mcp.json` exactly as the agent has to write it, in any language. */
+function mcpConfig(origin: string): string {
+  return `{
   "mcpServers": {
     "turnos": {
       "command": "node",
@@ -22,21 +26,31 @@ export function agentPrompt(origin: string): string {
       }
     }
   }
+}`
 }
 
-MCP_API_URL is the address of this app: ${origin}. Do not add /api at the end, the server adds it.
+export function agentPrompt(locale: Locale, origin: string): string {
+  const prose = (key: string) => t(locale, key, { origin })
 
-2. The API key. I have to give it to you. Never invent it. If you do not have it, ask me for it and stop until I answer. Write it only in the MCP_API_KEY value of .mcp.json. Never put it in a commit, in a chat message, in a public file, in a screenshot or in any other place other people can read.
+  return `${prose('settings.agentPrompt.intro')}
 
-3. Build the server. Run this from the project root:
+1. ${prose('settings.agentPrompt.step1')}
+
+${mcpConfig(origin)}
+
+${prose('settings.agentPrompt.urlNote')}
+
+2. ${prose('settings.agentPrompt.step2')}
+
+3. ${prose('settings.agentPrompt.step3')}
 
    cd mcp && npm ci && npm run build
 
-4. Check the build. The file mcp/dist/index.js must exist when the build finishes. If it does not exist, the build failed: read the real error output.
+4. ${prose('settings.agentPrompt.step4')}
 
-5. Restart the agent, or reload the MCP servers, so it reads the new .mcp.json.
+5. ${prose('settings.agentPrompt.step5')}
 
-6. If any step fails, show me the real error message and stop. Do not hide it and do not carry on as if it had worked.
+6. ${prose('settings.agentPrompt.step6')}
 
-When you are done, tell me which tools are now available.`
+${prose('settings.agentPrompt.closing')}`
 }

@@ -135,7 +135,7 @@ export const en: typeof es = {
   'settings.guide.step6Why':
     'Why: a leaked key works like a password that someone else has. Revoking it takes the access away immediately, and the key expires on its own after a while as a second safety net.',
 
-  // Settings: the prompt pasted into the agent (the prompt itself stays in English)
+  // Settings: the prompt pasted into the agent
   'settings.prompt.title': 'Let your agent set it up',
   'settings.prompt.intro':
     'Do not want to follow the steps yourself? Copy the text below and paste it into your agent. The agent does the setup for you.',
@@ -156,6 +156,28 @@ export const en: typeof es = {
   'settings.prompt.try3': 'Come back to this page, press Refresh and check that the key says it was used',
   'settings.prompt.footnote':
     'The agent has the same access to the schedule as your account. That is why the key expires on its own and why you can revoke it from this page.',
+
+  // Settings: the agent prompt, the part that is translated. Prose only: the
+  // .mcp.json block, the variable names and the commands live in
+  // agent-prompt.ts and are the same in both languages.
+  'settings.agentPrompt.intro':
+    'Set up the MCP server for this shift schedule app. Work in the project root and do these steps in order.',
+  'settings.agentPrompt.step1':
+    'Create a file named .mcp.json in the project root with exactly this content:',
+  'settings.agentPrompt.urlNote':
+    'MCP_API_URL is the address of this app: {origin}. Do not add /api at the end, the server adds it.',
+  'settings.agentPrompt.step2':
+    'The API key. I have to give it to you. Never invent it. If you do not have it, ask me for it and stop until I answer. Write it only in the MCP_API_KEY value of .mcp.json. Never put it in a commit, in a chat message, in a public file, in a screenshot or in any other place other people can read.',
+  'settings.agentPrompt.step3':
+    'Build the server. Run this from the project root:',
+  'settings.agentPrompt.step4':
+    'Check the build. The file mcp/dist/index.js must exist when the build finishes. If it does not exist, the build failed: read the real error output.',
+  'settings.agentPrompt.step5':
+    'Restart the agent, or reload the MCP servers, so it reads the new .mcp.json.',
+  'settings.agentPrompt.step6':
+    'If any step fails, show me the real error message and stop. Do not hide it and do not carry on as if it had worked.',
+  'settings.agentPrompt.closing':
+    'When you are done, tell me which tools are now available.',
 
   // Settings: logo row
   'settings.icons.worksWith': 'Works with',

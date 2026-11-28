@@ -60,20 +60,39 @@ describe.each(['es', 'en'] as const)('setup prompt block in %s', (locale) => {
     expect(html).toContain(locale === 'es' ? 'Texto para pegar en tu agente' : 'Prompt to paste in your agent')
   })
 
-  it('never translates the prompt: an agent reads it, not the person', () => {
-    expect(html).toContain('Set up the MCP server for this shift schedule app')
-    expect(html).toContain('Never invent it')
+  it('writes the prompt itself in the language of the session', () => {
+    expect(html).toContain(
+      locale === 'es'
+        ? 'Configura el servidor MCP de esta aplicación de turnos'
+        : 'Set up the MCP server for this shift schedule app'
+    )
+    expect(html).toContain(locale === 'es' ? 'No te la inventes nunca' : 'Never invent it')
   })
 })
 
-describe('the prompt is the same in both languages', () => {
-  it('renders the identical prompt text', () => {
-    function promptText(locale: 'es' | 'en') {
-      const html = renderPrompt(locale)
-      const match = html.match(/<code>([\s\S]*?)<\/code>/)
-      return match?.[1] ?? ''
-    }
-    expect(promptText('es')).toBe(promptText('en'))
+describe('the prompt keeps the JSON and the commands in both languages', () => {
+  function promptText(locale: 'es' | 'en') {
+    const html = renderPrompt(locale)
+    const match = html.match(/<code>([\s\S]*?)<\/code>/)
+    return match?.[1] ?? ''
+  }
+
+  function withoutTags(text: string) {
+    return text.replace(/<[^>]+>/g, '')
+  }
+
+  it('renders a prompt in each language instead of the same text twice', () => {
+    expect(withoutTags(promptText('es'))).not.toBe(withoutTags(promptText('en')))
     expect(promptText('es').length).toBeGreaterThan(500)
+  })
+
+  it('renders the identical .mcp.json in both languages', () => {
+    function jsonBlock(locale: 'es' | 'en') {
+      const text = withoutTags(promptText(locale))
+      return text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
+    }
+    expect(jsonBlock('es')).toBe(jsonBlock('en'))
+    expect(jsonBlock('es')).toContain('turnos')
+    expect(jsonBlock('es')).toContain('MCP_API_URL')
   })
 })

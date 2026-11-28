@@ -1,39 +1,109 @@
 import { describe, expect, it } from 'vitest'
+import { en } from '@/lib/i18n/dictionaries/en'
+import { es } from '@/lib/i18n/dictionaries/es'
+import type { Locale } from '@/lib/i18n/locales'
 import { agentPrompt } from './agent-prompt'
 
+const ORIGIN = 'https://app.example.com'
+const dictionaries = { es, en } satisfies Record<Locale, object>
+
+/** Every piece of prose the prompt reads from the dictionaries. */
+const PROSE_KEYS = Object.keys(es).filter((key) => key.startsWith('settings.agentPrompt.'))
+
+function prose(locale: Locale, key: string): string {
+  return (dictionaries[locale] as Record<string, string>)[key].replace('{origin}', ORIGIN)
+}
+
+/** The JSON block alone: everything between the first and the last brace. */
+function jsonBlock(prompt: string): string {
+  return prompt.slice(prompt.indexOf('{'), prompt.lastIndexOf('}') + 1)
+}
+
+const EXPECTED_JSON = `{
+  "mcpServers": {
+    "turnos": {
+      "command": "node",
+      "args": ["./mcp/dist/index.js"],
+      "env": {
+        "MCP_API_URL": "${ORIGIN}",
+        "MCP_API_KEY": "PASTE_THE_API_KEY_HERE"
+      }
+    }
+  }
+}`
+
+/** The prompt with each translated sentence swapped for its key. */
+function skeleton(locale: Locale): string {
+  return PROSE_KEYS.reduce(
+    (text, key) => text.replace(prose(locale, key), `[${key}]`),
+    agentPrompt(locale, ORIGIN)
+  )
+}
+
 describe('agentPrompt', () => {
-  const prompt = agentPrompt('https://app.example.com')
-
-  it('points the server at the real address of the app', () => {
-    expect(prompt).toContain('"MCP_API_URL": "https://app.example.com"')
+  it('has prose in the dictionaries for the whole prompt', () => {
+    expect(PROSE_KEYS.length).toBeGreaterThanOrEqual(9)
   })
 
-  it('names the server, the command and the path of the build', () => {
-    expect(prompt).toContain('"turnos"')
-    expect(prompt).toContain('"command": "node"')
-    expect(prompt).toContain('"./mcp/dist/index.js"')
+  it.each(['es', 'en'] as const)('writes every sentence of the prompt in %s', (locale) => {
+    const prompt = agentPrompt(locale, ORIGIN)
+    for (const key of PROSE_KEYS) {
+      expect(prompt, `missing ${key}`).toContain(prose(locale, key))
+    }
   })
 
-  it('tells the agent to ask for the key instead of inventing it', () => {
-    expect(prompt).toContain('Never invent it')
-    expect(prompt).toContain('ask me for it')
-    expect(prompt).toContain('PASTE_THE_API_KEY_HERE')
+  it('really translates every sentence', () => {
+    for (const key of PROSE_KEYS) {
+      expect(prose('es', key), `${key} is the same in both languages`).not.toBe(prose('en', key))
+    }
   })
 
-  it('tells the agent where the key must never go', () => {
-    expect(prompt).toContain('Never put it in a commit')
+  it('leaves no English sentence in the Spanish prompt', () => {
+    const spanish = agentPrompt('es', ORIGIN)
+    for (const key of PROSE_KEYS) {
+      expect(spanish, `untranslated ${key}`).not.toContain(prose('en', key))
+    }
+    expect(spanish).toContain('No te la inventes nunca')
+    expect(spanish).toContain('No lo ocultes ni sigas como si hubiera funcionado')
   })
 
-  it('tells the agent to build and to check the build', () => {
-    expect(prompt).toContain('cd mcp && npm ci && npm run build')
-    expect(prompt).toContain('mcp/dist/index.js must exist')
+  it('writes the prompt in English when the session is in English', () => {
+    const english = agentPrompt('en', ORIGIN)
+    expect(english).toContain('Never invent it')
+    expect(english).toContain('show me the real error message and stop')
   })
 
-  it('tells the agent to reload the servers', () => {
-    expect(prompt).toContain('Restart the agent')
+  it.each(['es', 'en'] as const)('carries the JSON of .mcp.json untouched in %s', (locale) => {
+    const prompt = agentPrompt(locale, ORIGIN)
+    expect(jsonBlock(prompt)).toBe(EXPECTED_JSON)
+    expect(JSON.parse(jsonBlock(prompt))).toEqual({
+      mcpServers: {
+        turnos: {
+          command: 'node',
+          args: ['./mcp/dist/index.js'],
+          env: { MCP_API_URL: ORIGIN, MCP_API_KEY: 'PASTE_THE_API_KEY_HERE' },
+        },
+      },
+    })
   })
 
-  it('tells the agent to show real errors', () => {
-    expect(prompt).toContain('show me the real error message and stop')
+  it.each(['es', 'en'] as const)('keeps the build command verbatim in %s', (locale) => {
+    const prompt = agentPrompt(locale, ORIGIN)
+    expect(prompt).toContain('   cd mcp && npm ci && npm run build')
+    expect(prompt).toContain('mcp/dist/index.js')
+  })
+
+  it('interpolates the address in both languages and leaves no placeholder', () => {
+    for (const locale of ['es', 'en'] as const) {
+      const prompt = agentPrompt(locale, ORIGIN)
+      expect(prompt).not.toContain('{origin}')
+      expect(prompt.split(ORIGIN).length - 1).toBe(2)
+    }
+  })
+
+  it('keeps the same steps, numbers, JSON and commands in both languages', () => {
+    expect(skeleton('es')).toBe(skeleton('en'))
+    expect(skeleton('es')).toContain('\n1. [settings.agentPrompt.step1]')
+    expect(skeleton('es')).toContain('\n6. [settings.agentPrompt.step6]')
   })
 })

@@ -133,7 +133,7 @@ export const es = {
   'settings.guide.step6Why':
     'Por qué: una clave filtrada funciona como una contraseña que tiene otra persona. Revocarla quita el acceso inmediatamente, y además la clave caduca sola pasado un tiempo, como segunda red de seguridad.',
 
-  // Ajustes: el prompt que se pega en el agente (el prompt en sí no se traduce)
+  // Ajustes: el prompt que se pega en el agente
   'settings.prompt.title': 'Deja que tu agente lo configure',
   'settings.prompt.intro':
     '¿No quieres seguir los pasos tú? Copia el texto de abajo y pégalo en tu agente. El agente hace la configuración por ti.',
@@ -154,6 +154,28 @@ export const es = {
   'settings.prompt.try3': 'Vuelve a esta página, pulsa Actualizar y comprueba que la clave dice que se ha usado',
   'settings.prompt.footnote':
     'El agente tiene el mismo acceso al calendario que tu cuenta. Por eso la clave caduca sola y por eso puedes revocarla desde esta página.',
+
+  // Ajustes: el prompt del agente, lo que se traduce. Solo la prosa: el JSON de
+  // .mcp.json, los nombres de variables y los comandos viven en agent-prompt.ts
+  // y son iguales en los dos idiomas.
+  'settings.agentPrompt.intro':
+    'Configura el servidor MCP de esta aplicación de turnos. Trabaja en la raíz del proyecto y sigue estos pasos en orden.',
+  'settings.agentPrompt.step1':
+    'Crea un archivo llamado .mcp.json en la raíz del proyecto con exactamente este contenido:',
+  'settings.agentPrompt.urlNote':
+    'MCP_API_URL es la dirección de esta aplicación: {origin}. No añadas /api al final, lo añade el servidor.',
+  'settings.agentPrompt.step2':
+    'La clave de API. Te la tengo que dar yo. No te la inventes nunca. Si no la tienes, pídemela y para hasta que te conteste. Escríbela solo en el valor de MCP_API_KEY de .mcp.json. No la pongas nunca en un commit, en un mensaje de chat, en un archivo público, en una captura de pantalla ni en ningún otro sitio donde pueda leerla otra gente.',
+  'settings.agentPrompt.step3':
+    'Compila el servidor. Ejecuta esto desde la raíz del proyecto:',
+  'settings.agentPrompt.step4':
+    'Comprueba la compilación. El archivo mcp/dist/index.js tiene que existir cuando termine. Si no existe, la compilación ha fallado: lee el error real que ha salido.',
+  'settings.agentPrompt.step5':
+    'Reinicia el agente, o recarga los servidores MCP, para que lea el nuevo .mcp.json.',
+  'settings.agentPrompt.step6':
+    'Si algún paso falla, enséñame el mensaje de error real y para. No lo ocultes ni sigas como si hubiera funcionado.',
+  'settings.agentPrompt.closing':
+    'Cuando termines, dime qué herramientas tienes disponibles ahora.',
 
   // Ajustes: fila de logos
   'settings.icons.worksWith': 'Funciona con',

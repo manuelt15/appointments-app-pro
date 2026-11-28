@@ -75,8 +75,12 @@ Dos cosas que **no** se traducen a propósito:
 - **Los valores guardados.** El tipo de turno sigue siendo `shift`, `vacation`,
   `sick_leave` o `time_off` en la base de datos y en la API. Solo cambian las
   etiquetas que se ven.
-- **El prompt del agente** del bloque de claves API: es un prompt para agentes y
-  va en inglés. Un test comprueba que es idéntico en los dos idiomas.
+- **El JSON y los comandos del prompt del agente** (bloque de claves API). La
+  prosa del prompt sale en el idioma de la sesión, pero el JSON de `.mcp.json`,
+  los nombres de variables (`MCP_API_URL`, `MCP_API_KEY`), el comando
+  `cd mcp && npm ci && npm run build` y las rutas son iguales en los dos
+  idiomas: un JSON traducido rompe el copiar y pegar. Un test comprueba que son
+  idénticos.
 
 El **PDF del cuadrante, el del historial y el correo del horario siguen en
 inglés**: comparten `TYPE_LABELS` de `lib/schedule/week.ts` y quedaron fuera de
