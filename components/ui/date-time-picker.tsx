@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   addDays,
   addMonths,
@@ -40,6 +40,19 @@ function parseValue(value: string) {
   return isValid(parsed) ? parsed : null
 }
 
+/**
+ * Centra la hora marcada dentro de la lista de horas, que es más alta que el hueco visible.
+ * Se llama desde el ref de la lista: el contenido del Popover solo existe una vez abierto, así
+ * que un efecto corriendo con `open` llegaba antes que la lista y no encontraba nada. Desde el
+ * ref ocurre en el mismo commit, antes del primer pintado: la lista se abre ya en la hora
+ * elegida, sin saltar a la vista.
+ */
+export function scrollSelectedIntoView(list: HTMLElement | null): void {
+  const active = list?.querySelector<HTMLElement>('[data-selected="true"]')
+  if (!list || !active) return
+  list.scrollTop = Math.max(0, active.offsetTop - (list.clientHeight - active.offsetHeight) / 2)
+}
+
 const TIME_SLOTS = Array.from({ length: (24 * 60) / SLOT_MINUTES }, (_, index) => {
   const minutes = index * SLOT_MINUTES
   return {
@@ -57,10 +70,19 @@ export function DateTimePicker({ id, value, onChange, disabled }: Props) {
   const [month, setMonth] = useState(() => startOfMonth(selected ?? new Date()))
   const timeListRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
+  // Dos disparadores porque Radix monta el contenido en el primer `open` (ahí entra el ref) y
+  // después lo deja en el DOM al cerrar, con data-state="closed" (ahí entra el efecto de
+  // `open`). Los dos son anteriores al pintado, así que la lista no salta a la vista.
+  // El ref va con useCallback para no volver a centrar con cada render: si se elige un día con
+  // la lista abierta, no debe moverse de donde la dejó quien está eligiendo la hora.
+  const attachTimeList = useCallback((node: HTMLDivElement | null) => {
+    timeListRef.current = node
+    scrollSelectedIntoView(node)
+  }, [])
+
+  useLayoutEffect(() => {
     if (!open) return
-    const active = timeListRef.current?.querySelector('[data-selected="true"]')
-    active?.scrollIntoView({ block: 'center' })
+    scrollSelectedIntoView(timeListRef.current)
   }, [open])
 
   const days = useMemo(() => eachDayOfInterval({
@@ -174,9 +196,9 @@ export function DateTimePicker({ id, value, onChange, disabled }: Props) {
         {/* Hours are plain buttons in a labeled group: a role="listbox" would demand
             aria-activedescendant and arrow-key focus management that this picker doesn't
             implement. The chosen hour is exposed with aria-pressed, the button-valid way
-            to say "selected". data-selected feeds the scroll-to-selected effect above. */}
+            to say "selected". data-selected is what centres the list on open. */}
         <div
-          ref={timeListRef}
+          ref={attachTimeList}
           className="max-h-64 w-full overflow-y-auto p-2 sm:w-32"
           role="group"
           aria-label={t('common.time')}
