@@ -152,9 +152,20 @@ describe('cuenta huérfana: el negocio ya no existe', () => {
     const text = visibleText(html)
 
     expect(text).toContain('Descarga antes el registro de jornada')
-    expect(html).toContain('href="/history"')
     expect(text).toContain('Empleados: 2')
     expect(text).toContain('Turnos: 3')
+  })
+
+  it('no ofrece el enlace al historial: sin negocio, /history devuelve a esta misma pantalla', () => {
+    // El aviso se queda (el registro se va con el `DELETE`), pero el enlace no:
+    // `/history` vive dentro de `(main)` y sin negocio vuelve a pintar la
+    // huérfana, así que sería un callejón sin salida en la pantalla que existe
+    // justo para que el usuario no se quede atrapado.
+    const html = body('', { account: ORPHAN })
+
+    expect(visibleText(html)).toContain('registro de jornada')
+    expect(html).not.toContain('href="/history"')
+    expect(visibleText(html)).not.toContain('Ir al historial para descargarlo')
   })
 })
 

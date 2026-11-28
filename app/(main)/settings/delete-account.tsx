@@ -88,16 +88,22 @@ export function DeleteAccountDialogBody({
       </div>
 
       {/* El aviso también en la huérfana: empleados y turnos siguen ahí hasta
-          que el `DELETE` los borre, y el registro de jornada se va con ellos. */}
+          que el `DELETE` los borre, y el registro de jornada se va con ellos.
+          El enlace al historial, no: `/history` vive dentro de `(main)` y sin
+          negocio vuelve a pintar esta misma pantalla. Un enlace que devuelve
+          aquí sería un callejón sin salida justo donde se viene a no quedarse
+          atrapado. */}
       <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
         <h3 className="text-sm font-medium">{t('settings.account.recordTitle')}</h3>
         <p className="text-sm text-body">{t('settings.account.recordBody')}</p>
-        <Link
-          href="/history"
-          className="rounded-sm text-sm text-link underline-offset-4 outline-none can-hover:hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
-        >
-          {t('settings.account.recordLink')}
-        </Link>
+        {!account?.orphan && (
+          <Link
+            href="/history"
+            className="rounded-sm text-sm text-link underline-offset-4 outline-none can-hover:hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
+          >
+            {t('settings.account.recordLink')}
+          </Link>
+        )}
       </div>
 
       {/* La cuenta huérfana se cierra sin escribir nada: no hay nombre que comparar. */}
