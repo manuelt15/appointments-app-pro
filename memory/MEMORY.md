@@ -12,6 +12,12 @@ Actualizada: 2026-11-28
 
 Baseline enlaces rotos: 0 (2026-11-28)
 
+## Última sesión
+
+- [2026-11-28, borrado de cuenta](../tasks/handovers-archive/HANDOVER-2026-11-28-borrado-de-cuenta.md)
+  — de la nada a producción en 40 commits, con dos gates y cinco pasadas de seguridad; queda el
+  relleno de `businessId` y la comprobación en la base.
+
 ## Cuándo leer qué
 
 - [Pendientes](pending.md) - antes de proponer trabajo: qué está abierto y qué está decidido no tocar.
@@ -34,5 +40,7 @@ Baseline enlaces rotos: 0 (2026-11-28)
 
 ## Antes de cerrar
 
-`npx tsc --noEmit`, `npm test` y `npm run build`, con el exit code leído sin tuberías. El build no
-puede convivir con `npm run dev`: los dos escriben en `.next`.
+`npx tsc --noEmit`, `npm test`, `npm run build` y `npm run test:integration` (necesita
+`MONGODB_TEST_URI` apuntando al Mongo local), con el exit code leído sin tuberías. El build no
+puede convivir con `npm run dev`: los dos escriben en `.next`. Y `tsc` antes del build falla en un
+clon limpio por `PageProps`/`RouteContext`, que los genera el build.

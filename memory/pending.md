@@ -1,5 +1,18 @@
 # Pendientes — Shift App
 
+- **Borrado de cuenta: desplegado el 2026-11-28, con dos pasos pendientes de Manuel.** Ver
+  [handover](../tasks/handovers-archive/HANDOVER-2026-11-28-borrado-de-cuenta.md). Falta (1) pasar
+  `scripts/backfill-user-business-id.mjs` en producción, ensayo primero y luego `--apply`, porque la
+  cuenta anterior a hoy no tiene `users.businessId` y al borrarse caería en `409 deletion-pending`;
+  y (2) mirar en la base, con la URI de producción, que tras un borrado no queda ninguna fila de
+  empleado, turno, clave ni usuario.
+
+- **Deudas aceptadas por el gate, ninguna bloqueante.** `/login` no tiene test de cableado del
+  `callbackUrl` (si alguien vuelve a pasar el valor crudo, nada se pone rojo); `%252F%252F` no está
+  en la suite y solo lo vigila una sonda manual; el hueco de la intercalación clave/candado no tiene
+  test; el aviso de la pantalla huérfana parpadea mientras carga y, si el `GET` falla, se queda; y
+  `/..//evil.example` se acepta como ruta interna aunque normaliza el path a `//…`.
+
 - **Auditoría del 2026-11-24 cerrada el 2026-11-25, en producción.** Ver
   [handover](../tasks/handovers-archive/HANDOVER-2026-11-25-auditoria-y-privacidad.md). Seis commits en
   `main` por el PR #1 (`e83525e`), desplegado: correo sin distinguir mayúsculas en alta y acceso,

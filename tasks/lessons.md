@@ -210,3 +210,39 @@ commit; la prueba pasó a exigir lo nuevo (prosa en cada idioma, JSON y comandos
 **Regla:** antes de revertir una decisión documentada, buscar dónde se afirma (tests, README,
 comentarios) con el texto de la decisión, no con el nombre del fichero. Un test que fija la
 decisión vieja falla por diseño: se actualiza, no se rodea.
+
+## No se borra la identidad hasta que no quede nada que limpiar
+
+**Corrección (2026-11-28):** el CISO bloqueó el borrado de cuenta: si fallaba a mitad, quedaban
+datos personales y nadie podía reintentar, porque la cuenta que autoriza el borrado ya no existía.
+**Causa:** la identidad se borraba de las primeras, para cortar el acceso cuanto antes. Cortar el
+acceso y borrar la identidad son cosas distintas y se habían juntado en un solo paso.
+**Fix:** `users.deletionStartedAt` marca la cuenta y corta el acceso al instante (sesión y clave de
+API la tratan como inexistente); la fila se borra la última, después del segundo barrido, y
+`finishPendingDeletions()` cierra lo que quedó a medias.
+**Regla:** en cualquier borrado de varios pasos, lo que sirve de llave se borra al final. Si el
+acceso tiene que caer antes, se corta con una marca, no eliminando la fila.
+
+## Un identificador copiado no es una prueba de propiedad
+
+**Corrección (2026-11-28):** la tarea de limpieza usaba `users.businessId` para borrar empleados y
+turnos sin comprobar de quién era ese negocio. Con el campo mal, borraba datos de otra empresa.
+**Causa:** la copia denormalizada se trató como si fuera la relación. La guarda de dueño del
+documento `Business` no protege a sus hijos, que se borran filtrando solo por su identificador.
+**Fix:** `businessClaim(userId, businessId)` devuelve `owned`, `missing` o `foreign`, y con
+`foreign` no se toca ni una fila: se deja la cuenta marcada y se avisa con los tres identificadores.
+**Regla:** antes de borrar hijos por un identificador guardado en otro documento, comprobar que ese
+documento sigue siendo del mismo dueño. Vale para borrados y para contar.
+
+## Cuando cambia una promesa legal, el rojo puede ser el test
+
+**Corrección (2026-11-28):** al quitar «se completará» de los textos de supresión pendiente, tres
+tests se pusieron rojos afirmando la promesa vieja. Uno de ellos la exigía literalmente.
+**Causa:** los tests se escribieron copiando el texto, y el texto prometía algo que el código no
+garantiza cuando la cuenta no tiene negocio que seguir.
+**Fix:** se corrigió el texto y los tres tests, y el de inglés pasó a exigir que la promesa **no**
+esté. La revisión la hizo el CISO enfrentando texto y código.
+**Regla:** cuando el texto de una promesa al usuario cambia, buscar quién la exige (tests,
+diccionarios, README). Si un test la defiende, decidir primero si la cumple el código y después
+actualizarlo: un test puede estar blindando una mentira.
+
