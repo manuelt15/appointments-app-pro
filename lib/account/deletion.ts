@@ -29,6 +29,17 @@ export type DeletionCounts = {
 }
 
 /**
+ * La consulta con la que revisar a mano las cuentas que la limpieza no puede
+ * cerrar (sin `businessId`, o con un negocio que no consta como del dueño).
+ *
+ * Va en los warnings —y en el comentario de `app/api/cron/retention/route.ts`—
+ * para que revisarlas sea una consulta concreta y no depender de leer logs a
+ * mano.
+ */
+export const PENDING_DELETIONS_QUERY =
+  'db.users.find({ deletionStartedAt: { $exists: true } }, { businessId: 1, deletionStartedAt: 1 })'
+
+/**
  * De quién es el negocio al que apunta un `businessId`.
  */
 export type BusinessClaim =
@@ -209,7 +220,7 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
     if (!businessId) {
       pending.push(userId)
       console.warn(
-        `[account-deletion] ${userId}: supresión pendiente de revisión, sin businessId que seguir`,
+        `[account-deletion] ${userId}: supresión pendiente de revisión, sin businessId que seguir. Pendientes: ${PENDING_DELETIONS_QUERY}`,
       )
       continue
     }
@@ -222,7 +233,7 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
     if (claim.status === 'foreign') {
       pending.push(userId)
       console.warn(
-        `[account-deletion] ${userId}: no se toca el negocio ${businessId}, que es de la cuenta ${claim.ownerId}; la cuenta sigue marcada, pendiente de revisión`,
+        `[account-deletion] ${userId}: no se toca el negocio ${businessId}, que es de la cuenta ${claim.ownerId}; la cuenta sigue marcada, pendiente de revisión. Pendientes: ${PENDING_DELETIONS_QUERY}`,
       )
       continue
     }

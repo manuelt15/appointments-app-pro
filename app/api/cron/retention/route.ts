@@ -44,7 +44,11 @@ export async function GET(request: NextRequest) {
 
   // Las cuentas marcadas en supresión quedaron sin acceso pero con la identidad
   // viva: aquí se termina lo que un borrado interrumpido dejó a medias. Las que
-  // no se pueden alcanzar (sin `businessId`) siguen marcadas y se declaran.
+  // no se pueden alcanzar (sin `businessId`, o con un negocio que no consta como
+  // del dueño) siguen marcadas y se declaran: `finishPendingDeletions()` deja un
+  // warning con su identificador. La lista de todas las pendientes se consulta
+  // sin leer logs:
+  //   db.users.find({ deletionStartedAt: { $exists: true } }, { businessId: 1, deletionStartedAt: 1 })
   const deletions = await finishPendingDeletions()
 
   return apiSuccess({

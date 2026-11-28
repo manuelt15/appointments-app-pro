@@ -371,9 +371,11 @@ suite('app/api/account contra Mongo', () => {
     })
     expect(row?.deletionStartedAt).toBeInstanceOf(Date)
 
-    // El aviso dice de quién es el negocio: la cuenta y el negocio ajeno.
+    // El aviso dice de quién es el negocio: la cuenta y el negocio ajeno, y deja
+    // la consulta con la que revisar lo que sigue pendiente.
     expect(messages).toContain(OWNER_ID)
     expect(messages).toContain(theirId)
+    expect(messages).toContain('db.users.find({ deletionStartedAt: { $exists: true } }')
   })
 
   it('sin businessId no responde 200: la cuenta queda marcada y la supresión, pendiente de revisión', async () => {

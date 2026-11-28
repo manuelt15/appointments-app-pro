@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
@@ -99,5 +100,14 @@ describe('GET /api/cron/retention', () => {
 
     expect(response.status).toBe(401)
     expect(finishPendingDeletions).not.toHaveBeenCalled()
+  })
+
+  it('deja escrita la consulta para revisar las cuentas que siguen pendientes', () => {
+    // Lo que la limpieza no puede cerrar (sin `businessId`, o con un negocio
+    // que no es del dueño) sigue marcado. Revisarlo no puede depender de leer
+    // logs a mano: la consulta queda documentada en la propia ruta.
+    const source = readFileSync('app/api/cron/retention/route.ts', 'utf8')
+
+    expect(source).toContain('db.users.find({ deletionStartedAt: { $exists: true } }')
   })
 })

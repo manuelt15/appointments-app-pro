@@ -8,7 +8,7 @@ import { Business } from '@/lib/mongodb/models/Business'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { userBusinessId } from '@/lib/account/user-record'
-import { markDeletionStarted, purgeAccountRecords, businessClaim } from '@/lib/account/deletion'
+import { markDeletionStarted, purgeAccountRecords, businessClaim, PENDING_DELETIONS_QUERY } from '@/lib/account/deletion'
 import { matchesBusinessName } from '@/lib/account/confirmation'
 
 interface OwnerBusiness {
@@ -140,7 +140,7 @@ export async function DELETE(request: NextRequest) {
   const claim = business ? { status: 'owned' as const } : await businessClaim(userId, businessId)
   if (claim.status === 'foreign') {
     console.warn(
-      `[account-deletion] ${userId}: no se toca el negocio ${businessId}, que es de la cuenta ${claim.ownerId}; la cuenta sigue marcada, pendiente de revisión`,
+      `[account-deletion] ${userId}: no se toca el negocio ${businessId}, que es de la cuenta ${claim.ownerId}; la cuenta sigue marcada, pendiente de revisión. Pendientes: ${PENDING_DELETIONS_QUERY}`,
     )
     return apiError('Account deletion is pending review', 409, { reason: 'deletion-pending' })
   }
