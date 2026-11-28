@@ -68,10 +68,12 @@ interface Seeded {
 }
 
 /** Firma una cookie de sesión para esa cuenta, como la que tendría el navegador. */
-async function signIn(userId: string) {
+async function signIn(userId: string, authAgoMs = 0) {
   const { encode } = await import('next-auth/jwt')
   const token = await encode({
-    token: { id: userId, name: 'Ana', email: 'ana@example.com' },
+    // `authAt` es el sello que pone el callback jwt al entrar: la edad de la
+    // sesión se mide desde ahí.
+    token: { id: userId, name: 'Ana', email: 'ana@example.com', authAt: Date.now() - authAgoMs },
     secret: process.env.AUTH_SECRET!,
     salt: 'authjs.session-token',
   })
@@ -221,6 +223,35 @@ suite('DELETE /api/account contra Mongo', () => {
     expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(2)
     expect(await Shift.countDocuments({ businessId: mine._id.toString() })).toBe(3)
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(1)
+  })
+
+  it('con una sesión de más de diez minutos responde 403 reauth y no borra nada', async () => {
+    const { mine } = await seed()
+    await signIn(OWNER_ID, 11 * 60 * 1000)
+    const myId = mine._id.toString()
+
+    const response = await removeAccount(deleteRequest(mine.name))
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ success: false, details: { reason: 'reauth' } })
+
+    // Nada se ha tocado: ni claves, ni cuenta, ni negocio.
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(1)
+    expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(1)
+    expect(await Business.findById(mine._id).lean()).not.toBeNull()
+    expect(await Employee.countDocuments({ businessId: myId })).toBe(2)
+    expect(await ApiKey.countDocuments({ businessId: myId })).toBe(1)
+  })
+
+  it('con una sesión reciente borra la cuenta entera', async () => {
+    const { mine } = await seed()
+    await signIn(OWNER_ID, 9 * 60 * 1000)
+
+    const response = await removeAccount(deleteRequest(mine.name))
+
+    expect(response.status).toBe(200)
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await Business.findById(mine._id).lean()).toBeNull()
   })
 
   it('borra el negocio entero y deja intacto el otro, con sus conteos', async () => {

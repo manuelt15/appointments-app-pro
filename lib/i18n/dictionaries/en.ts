@@ -207,6 +207,9 @@ export const en: typeof es = {
   'settings.account.loading': 'Checking what is in your business',
   'settings.account.loadError': 'Could not load your business data. Reload the page.',
   'settings.account.deleteError': 'Could not delete the account',
+  'settings.account.reauthBody':
+    'For your security, deleting the account needs a fresh sign-in: this session has been open for more than 10 minutes.',
+  'settings.account.reauthAction': 'Sign in again',
 
   // Auth
   'auth.signIn': 'Sign in',

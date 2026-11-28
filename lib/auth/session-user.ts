@@ -3,6 +3,7 @@ import type { NextAuthConfig } from 'next-auth'
 import { clientPromise } from '@/lib/mongodb/client'
 
 type JwtParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['jwt']>>[0]
+type SessionParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['session']>>[0]
 
 /**
  * ¿Sigue existiendo la cuenta de acceso?
@@ -45,11 +46,33 @@ export async function userStillExists(userId: string): Promise<boolean> {
  * componente de servidor no puede hacerlo y el proxy la resucitaría).
  */
 export async function jwtWithExistenceCheck({ token, user, account }: JwtParams) {
-  if (user) token.id = user.id
+  if (user) {
+    token.id = user.id
+    // Sello de entrada: la antigüedad de la sesión se mide desde aquí y no se
+    // refresca en cada petición. Es lo que permite exigir una sesión reciente
+    // antes de un borrado irreversible (app/api/account/route.ts).
+    token.authAt = Date.now()
+  }
   // Only present at sign-in; kept in the token so the UI can say how the user signed in.
   if (account) token.provider = account.provider
 
   if (typeof token.id === 'string' && !(await userStillExists(token.id))) return null
 
   return token
+}
+
+/**
+ * `callbacks.session` de `auth.ts`: compone el de `auth.config.ts` (que sigue
+ * siendo el del proxy de edge) y expone la antigüedad de la sesión.
+ *
+ * `authAt` solo existe en el token que sella el callback `jwt` al iniciar
+ * sesión. Un token emitido antes de este campo no puede demostrar su edad, así
+ * que la sesión sale sin `authAt` y el borrado de cuenta lo trata como no
+ * reciente.
+ */
+export function sessionWithAuthAge({ session, token }: SessionParams) {
+  if (token.id) session.user.id = token.id as string
+  if (token.provider) session.user.provider = token.provider as string
+  if (typeof token.authAt === 'number') session.user.authAt = token.authAt
+  return session
 }

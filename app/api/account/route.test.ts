@@ -53,6 +53,12 @@ const BUSINESS_ID = new ObjectId()
 const OTHER_BUSINESS_ID = new ObjectId().toHexString()
 const BUSINESS_NAME = 'Bar Pepe'
 
+// Una sesión recién abierta: la que se acaba de autenticar. El sello `authAt`
+// lo pone el callback `jwt` al iniciar sesión.
+function session(id: string = OWNER, ageMs = 0) {
+  return { user: { id, authAt: Date.now() - ageMs } }
+}
+
 function storedBusiness(overrides: Record<string, unknown> = {}) {
   return { _id: BUSINESS_ID, ownerId: OWNER, name: BUSINESS_NAME, ...overrides }
 }
@@ -71,7 +77,7 @@ function deleteRequest(body: unknown = { confirmName: BUSINESS_NAME }) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.auth.mockResolvedValue({ user: { id: OWNER } })
+  mocks.auth.mockResolvedValue(session())
   findOneReturns(storedBusiness())
   // La cuenta no guarda negocio salvo que el alta lo haya escrito.
   mocks.usersFindOne.mockResolvedValue(null)
@@ -103,10 +109,48 @@ describe('DELETE /api/account', () => {
     expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
   })
 
+  it('con una sesión de más de diez minutos responde 403 reauth y no borra nada', async () => {
+    // Sesión robada o dejada abierta: saber el nombre del negocio no basta para
+    // un borrado irreversible. Ni siquiera se consulta el negocio.
+    mocks.auth.mockResolvedValue(session(OWNER, 11 * 60 * 1000))
+
+    const response = await DELETE(deleteRequest())
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ success: false, details: { reason: 'reauth' } })
+    expect(mocks.businessFindOne).not.toHaveBeenCalled()
+    expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.accountsDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+  })
+
+  it('sin sello de entrada en la sesión responde 403 reauth: no se puede probar que sea reciente', async () => {
+    // Tokens emitidos antes de que existiera `authAt`: no hay forma de saber su
+    // antigüedad, así que se pide volver a entrar.
+    mocks.auth.mockResolvedValue({ user: { id: OWNER } })
+
+    const response = await DELETE(deleteRequest())
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ details: { reason: 'reauth' } })
+    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+  })
+
+  it('con una sesión reciente borra la cuenta', async () => {
+    mocks.auth.mockResolvedValue(session(OWNER, 9 * 60 * 1000))
+
+    const response = await DELETE(deleteRequest())
+
+    expect(response.status).toBe(200)
+    expect(mocks.apiKeyDeleteMany).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
+  })
+
   it('responde 403 a quien no es el dueño del negocio, sin decir si existe', async () => {
     // La búsqueda devuelve un negocio de otra persona: la guarda de propiedad
     // tiene que cortar antes de tocar nada.
-    mocks.auth.mockResolvedValue({ user: { id: INTRUDER } })
+    mocks.auth.mockResolvedValue(session(INTRUDER))
     findOneReturns(storedBusiness({ ownerId: OWNER }))
 
     const response = await DELETE(deleteRequest())

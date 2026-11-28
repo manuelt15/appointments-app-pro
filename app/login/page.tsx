@@ -10,6 +10,7 @@ import { PrivacyConsent } from '@/components/auth/PrivacyConsent'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { safeReturnPath } from '@/lib/auth/return-path'
 import { useLocale } from '@/lib/i18n/client'
 
 export default function LoginPage() {
@@ -25,6 +26,13 @@ export default function LoginPage() {
     () => () => {},
     () => new URLSearchParams(window.location.search).get('deleted') === '1',
     () => false,
+  )
+  // Destino tras entrar: el borrado de cuenta pide una reentrada y vuelve a
+  // Ajustes. Solo se aceptan rutas internas (lib/auth/return-path.ts).
+  const returnTo = useSyncExternalStore(
+    () => () => {},
+    () => safeReturnPath(new URLSearchParams(window.location.search).get('callbackUrl')),
+    () => '/home',
   )
 
   function handleConsentChange(checked: boolean) {
@@ -55,7 +63,7 @@ export default function LoginPage() {
         toast.error(t('auth.invalidCredentials'))
         return
       }
-      router.push('/home')
+      router.push(returnTo)
       router.refresh()
     } catch {
       toast.error(t('auth.signInFailed'))
@@ -77,7 +85,7 @@ export default function LoginPage() {
       )}
       <PrivacyConsent checked={consent} onChange={handleConsentChange} />
       <OAuthButtons
-        callbackUrl="/home"
+        callbackUrl={returnTo}
         disabled={!consent}
         descriptionId="oauth-consent-hint"
         beforeSignIn={ensureConsentCookie}

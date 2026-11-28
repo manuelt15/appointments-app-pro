@@ -10,10 +10,13 @@ vi.mock('@/lib/mongodb/client', () => ({
   }),
 }))
 
-import { jwtWithExistenceCheck, userStillExists } from './session-user'
+import { jwtWithExistenceCheck, sessionWithAuthAge, userStillExists } from './session-user'
 
 const params = (token: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
   ({ token, user: undefined, account: undefined, ...extra }) as never
+
+const sessionParams = (session: unknown, token: Record<string, unknown>) =>
+  ({ session, token } as never)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -63,5 +66,47 @@ describe('revocación de la sesión al borrar la cuenta', () => {
     const [filter, options] = mocks.findOne.mock.calls[0]
     expect(filter._id.toString()).toBe('65a1b2c3d4e5f6071829ab01')
     expect(options).toEqual({ projection: { _id: 1 } })
+  })
+})
+
+describe('antigüedad de la sesión', () => {
+  it('al iniciar sesión sella el token con la hora de entrada', async () => {
+    const before = Date.now()
+
+    const token = (await jwtWithExistenceCheck(
+      params({}, { user: { id: '65a1b2c3d4e5f6071829ab01' } }),
+    )) as Record<string, unknown>
+
+    expect(typeof token.authAt).toBe('number')
+    expect(token.authAt as number).toBeGreaterThanOrEqual(before)
+  })
+
+  it('no vuelve a sellar el token en cada petición: la antigüedad no se reinicia', async () => {
+    const token = { id: '65a1b2c3d4e5f6071829ab01', authAt: 1000 }
+
+    expect(await jwtWithExistenceCheck(params(token))).toEqual(token)
+  })
+
+  it('la sesión expone el sello y sigue copiando id y proveedor', () => {
+    const session = sessionWithAuthAge(
+      sessionParams(
+        { user: {}, expires: '2026-12-28T00:00:00.000Z' },
+        { id: '65a1b2c3d4e5f6071829ab01', provider: 'credentials', authAt: 1000 },
+      ),
+    )
+
+    expect(session.user).toMatchObject({
+      id: '65a1b2c3d4e5f6071829ab01',
+      provider: 'credentials',
+      authAt: 1000,
+    })
+  })
+
+  it('no inventa el sello cuando el token no lo trae', () => {
+    const session = sessionWithAuthAge(
+      sessionParams({ user: {}, expires: '2026-12-28T00:00:00.000Z' }, { id: 'x' }),
+    )
+
+    expect(session.user.authAt).toBeUndefined()
   })
 })

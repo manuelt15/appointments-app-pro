@@ -205,6 +205,9 @@ export const es = {
   'settings.account.loading': 'Comprobando lo que hay en tu negocio',
   'settings.account.loadError': 'No se han podido cargar los datos de tu negocio. Recarga la página.',
   'settings.account.deleteError': 'No se ha podido borrar la cuenta',
+  'settings.account.reauthBody':
+    'Por seguridad, para borrar la cuenta hay que volver a entrar: la sesión que tienes abierta lleva más de 10 minutos.',
+  'settings.account.reauthAction': 'Volver a entrar',
 
   // Acceso
   'auth.signIn': 'Entrar',

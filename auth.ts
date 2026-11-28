@@ -6,7 +6,7 @@ import { MongoDBAdapter } from '@auth/mongodb-adapter'
 import { clientPromise } from '@/lib/mongodb/client'
 import { authorizeWithPassword } from '@/lib/auth/credentials'
 import { createUserEvent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth-consent'
-import { jwtWithExistenceCheck } from '@/lib/auth/session-user'
+import { jwtWithExistenceCheck, sessionWithAuthAge } from '@/lib/auth/session-user'
 import { authConfig } from './auth.config'
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -25,6 +25,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // session, every route that requires one answers 401 and (main)/layout.tsx
     // sends the browser to the login page. See lib/auth/session-user.ts.
     jwt: jwtWithExistenceCheck,
+    // Compone la sesión de auth.config.ts y añade la antigüedad de la entrada,
+    // que es lo que permite pedir una sesión reciente antes de borrar la cuenta.
+    session: sessionWithAuthAge,
   },
   events: {
     // OAuth creates the account outside the register form; record the consent

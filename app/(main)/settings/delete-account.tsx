@@ -37,6 +37,8 @@ export function DeleteAccountDialogBody({
   onConfirm,
   deleting,
   error,
+  reauth,
+  onReauth,
   inputRef,
 }: {
   account: AccountSummary | null
@@ -47,6 +49,8 @@ export function DeleteAccountDialogBody({
   onConfirm: () => void
   deleting: boolean
   error: string
+  reauth: boolean
+  onReauth: () => void
   inputRef: RefObject<HTMLInputElement | null>
 }) {
   const { t } = useLocale()
@@ -102,6 +106,15 @@ export function DeleteAccountDialogBody({
         )}
       </div>
 
+      {reauth && (
+        <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
+          <p className="text-sm text-body">{t('settings.account.reauthBody')}</p>
+          <Button type="button" variant="outline" onClick={onReauth} disabled={deleting}>
+            {t('settings.account.reauthAction')}
+          </Button>
+        </div>
+      )}
+
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
       <DialogFooter>
@@ -124,6 +137,7 @@ export function DeleteAccountSection() {
   const [confirmName, setConfirmName] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
+  const [reauth, setReauth] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -152,6 +166,7 @@ export function DeleteAccountSection() {
   function openDialog() {
     setConfirmName('')
     setError('')
+    setReauth(false)
     setOpen(true)
   }
 
@@ -159,6 +174,7 @@ export function DeleteAccountSection() {
     if (!account || !matchesBusinessName(account.name, confirmName)) return
     setDeleting(true)
     setError('')
+    setReauth(false)
 
     try {
       const response = await fetch('/api/account', {
@@ -167,13 +183,29 @@ export function DeleteAccountSection() {
         body: JSON.stringify({ confirmName }),
       })
       const data = await response.json().catch(() => null)
-      if (!response.ok) throw new Error(data?.error ?? t('settings.account.deleteError'))
+      if (!response.ok) {
+        // La ruta exige haberse autenticado hace menos de diez minutos. No es un
+        // fallo: es una vuelta a entrar, y se explica en vez de escupir el error.
+        if (data?.details?.reason === 'reauth') {
+          setReauth(true)
+          setDeleting(false)
+          return
+        }
+        throw new Error(data?.error ?? t('settings.account.deleteError'))
+      }
       // La sesión se cierra con la cuenta: ya no hay usuario al que volver.
       await signOut({ callbackUrl: '/login?deleted=1' })
     } catch (deleteFailure) {
       setError(deleteFailure instanceof Error ? deleteFailure.message : t('settings.account.deleteError'))
       setDeleting(false)
     }
+  }
+
+  // Se cierra la sesión para volver a entrar de verdad: el proxy manda a /home
+  // a quien ya tiene sesión y, sin cerrarla, /login nunca pediría la contraseña.
+  // Al entrar, el destino es Ajustes otra vez.
+  function reauthenticate() {
+    void signOut({ callbackUrl: '/login?callbackUrl=/settings' })
   }
 
   return (
@@ -226,6 +258,8 @@ export function DeleteAccountSection() {
             onConfirm={deleteAccount}
             deleting={deleting}
             error={error}
+            reauth={reauth}
+            onReauth={reauthenticate}
             inputRef={inputRef}
           />
         </DialogContent>

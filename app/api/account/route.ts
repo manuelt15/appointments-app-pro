@@ -35,6 +35,17 @@ async function ownerBusiness(userId: string) {
   return Business.findOne({ ownerId: userId }).lean<OwnerBusiness>()
 }
 
+// El borrado es irreversible: con una sesión robada no basta con saber el
+// nombre del negocio. Pasada esta ventana desde la autenticación, la ruta pide
+// volver a entrar (`reauth`) y no toca nada.
+const REAUTH_WINDOW_MS = 10 * 60 * 1000
+
+function needsReauth(authAt: unknown) {
+  // Un token sin sello de entrada (emitido antes de que existiera) no puede
+  // demostrar su antigüedad: se trata como no reciente.
+  return typeof authAt !== 'number' || Date.now() - authAt > REAUTH_WINDOW_MS
+}
+
 // Lo que el diálogo de Ajustes necesita antes de borrar: el nombre que hay que
 // escribir y los números reales de lo que se va a perder.
 export async function GET() {
@@ -73,6 +84,13 @@ export async function DELETE(request: NextRequest) {
   // El 404 solo tiene sentido para quien no trae sesión válida; con sesión, la
   // única salida es terminar el borrado.
   if (!userId) return apiError('Unauthorized', 401)
+
+  // Antes de tocar nada: el borrado exige haberse autenticado hace menos de
+  // diez minutos. Es la guarda que una sesión robada no puede saltarse sabiendo
+  // el nombre del negocio.
+  if (needsReauth(session?.user?.authAt)) {
+    return apiError('Session must be renewed to delete the account', 403, { reason: 'reauth' })
+  }
 
   await connectDB()
   const business = await Business.findOne({ ownerId: userId }).lean<OwnerBusiness>()

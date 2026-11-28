@@ -26,6 +26,8 @@ function body(confirmName: string, overrides: Partial<Parameters<typeof DeleteAc
       onConfirm: () => {},
       deleting: false,
       error: '',
+      reauth: false,
+      onReauth: () => {},
       inputRef: createRef<HTMLInputElement>(),
       ...overrides,
     }),
@@ -109,5 +111,22 @@ describe('cuerpo del diálogo de borrado', () => {
 
     expect(html).toContain('role="alert"')
     expect(visibleText(html)).toContain('Sesión caducada: vuelve a entrar.')
+  })
+
+  it('cuando la ruta pide volver a entrar lo explica y ofrece el botón, sin error seco', () => {
+    const html = body('Bar Pepe', { reauth: true })
+    const text = visibleText(html)
+
+    expect(text).toContain('Por seguridad, para borrar la cuenta hay que volver a entrar')
+    expect(text).toContain('Volver a entrar')
+    // No es un fallo cualquiera: no se pinta como el `role="alert"` de error.
+    expect(html).not.toContain('role="alert"')
+  })
+
+  it('el botón de volver a entrar cierra la sesión y regresa a Ajustes tras el login', () => {
+    const source = readFileSync('app/(main)/settings/delete-account.tsx', 'utf8')
+
+    expect(source).toContain("callbackUrl: '/login?callbackUrl=/settings'")
+    expect(source).toContain("signOut(")
   })
 })
