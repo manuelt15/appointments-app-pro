@@ -214,7 +214,8 @@ describe('DELETE /api/account', () => {
     // que permite alcanzarlos.
     findOneReturns(null)
     mocks.usersFindOne.mockResolvedValue({ businessId: OTHER_BUSINESS_ID })
-    mocks.apiKeyDeleteMany.mockResolvedValue({ deletedCount: 2 })
+    // Primer barrido: dos claves. El segundo, al final, ya no encuentra ninguna.
+    mocks.apiKeyDeleteMany.mockResolvedValueOnce({ deletedCount: 2 }).mockResolvedValue({ deletedCount: 0 })
     mocks.shiftDeleteMany.mockResolvedValue({ deletedCount: 9 })
     mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 3 })
 
@@ -258,10 +259,39 @@ describe('DELETE /api/account', () => {
     expect(mocks.sessionsDeleteMany).toHaveBeenCalledTimes(2)
   })
 
+  it('barre otra vez al final: la clave que se cuela tras el primer barrido también cae', async () => {
+    // Secuencia que señaló el gate: un `POST /api/api-keys` ya autorizado entra
+    // entre el primer barrido y el borrado de la cuenta. Si la limpieza se
+    // quedara en el primer barrido, esa clave sigue viva y su negocio ya no
+    // tiene dueño.
+    mocks.apiKeyDeleteMany.mockResolvedValueOnce({ deletedCount: 2 }).mockResolvedValueOnce({ deletedCount: 1 })
+    mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 0 })
+    mocks.shiftDeleteMany.mockResolvedValue({ deletedCount: 0 })
+
+    const response = await DELETE(deleteRequest())
+
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 0, shifts: 0, apiKeys: 3 },
+    })
+
+    // Dos barridos, el mismo filtro, y el segundo después de borrar la cuenta.
+    expect(mocks.apiKeyDeleteMany).toHaveBeenCalledTimes(2)
+    expect(mocks.apiKeyDeleteMany.mock.calls[1][0]).toEqual({ businessId: BUSINESS_ID.toString() })
+    expect(mocks.apiKeyDeleteMany.mock.invocationCallOrder[1]).toBeGreaterThan(
+      mocks.usersDeleteOne.mock.invocationCallOrder[0],
+    )
+    expect(mocks.lockDeleteMany).toHaveBeenCalledTimes(2)
+    expect(mocks.lockDeleteMany.mock.invocationCallOrder[1]).toBeGreaterThan(
+      mocks.usersDeleteOne.mock.invocationCallOrder[0],
+    )
+  })
+
   it('borra solo lo del negocio del dueño, en orden, y devuelve los conteos', async () => {
     mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 4 })
     mocks.shiftDeleteMany.mockResolvedValue({ deletedCount: 27 })
-    mocks.apiKeyDeleteMany.mockResolvedValue({ deletedCount: 2 })
+    // Primer barrido: dos claves. El segundo, al final, ya no encuentra ninguna.
+    mocks.apiKeyDeleteMany.mockResolvedValueOnce({ deletedCount: 2 }).mockResolvedValue({ deletedCount: 0 })
 
     // Acepta espacios alrededor del nombre, nada más.
     const response = await DELETE(deleteRequest({ confirmName: `  ${BUSINESS_NAME}  ` }))
@@ -273,7 +303,9 @@ describe('DELETE /api/account', () => {
     })
 
     expect(mocks.apiKeyDeleteMany).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
-    expect(mocks.lockDeleteMany).toHaveBeenCalledTimes(1)
+    // Dos barridos, el de antes de cortar el acceso y el de después de borrar la
+    // cuenta: los dos, con el mismo prefijo del negocio del dueño.
+    expect(mocks.lockDeleteMany).toHaveBeenCalledTimes(2)
     expect(mocks.shiftDeleteMany).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
     expect(mocks.employeeDeleteMany).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
     expect(mocks.businessDeleteOne).toHaveBeenCalledWith({ _id: BUSINESS_ID, ownerId: OWNER })

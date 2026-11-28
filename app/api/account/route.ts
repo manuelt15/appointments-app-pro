@@ -168,6 +168,14 @@ export async function DELETE(request: NextRequest) {
     counts.employees = employees.deletedCount
     counts.shifts = shifts.deletedCount
     counts.apiKeys = apiKeysDeleted
+
+    // Y se barre otra vez al final. Entre el primer barrido y el borrado de la
+    // cuenta cabe un `POST /api/api-keys` ya autorizado: si la limpieza se
+    // quedara arriba, esa clave sobrevive a su dueño. El segundo barrido la
+    // alcanza aunque el proceso muera justo detrás.
+    const lateKeys = await ApiKey.deleteMany({ businessId })
+    await SchedulingLock.deleteMany({ key: new RegExp(`^${escapeRegExp(businessId)}:`) })
+    counts.apiKeys += lateKeys.deletedCount
   }
 
   // Repetir la llamada con una sesión que aún resuelva deja estos mismos ceros

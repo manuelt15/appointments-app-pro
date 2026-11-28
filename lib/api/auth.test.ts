@@ -11,7 +11,13 @@ vi.mock('@/lib/mongodb/models/ApiKey', () => ({
   ApiKey: { findOne: vi.fn(), updateOne: vi.fn() },
 }))
 
-vi.mock('@/lib/mongodb/models/Business', () => ({ Business: { exists: vi.fn() } }))
+vi.mock('@/lib/mongodb/models/Business', () => ({ Business: { findOne: vi.fn() } }))
+
+// La existencia del dueño la resuelve `userStillExists`, la misma consulta que
+// revoca la sesión al borrar la cuenta.
+vi.mock('@/lib/auth/session-user', () => ({ userStillExists: vi.fn() }))
+
+import { userStillExists } from '@/lib/auth/session-user'
 
 const MINUTE_MS = 60 * 1000
 
@@ -23,6 +29,8 @@ const request = (method = 'GET') => new NextRequest('http://localhost/api/shifts
   headers: { 'x-api-key': 'sk_test' },
 })
 
+const OWNER_ID = new ObjectId().toHexString()
+
 const storedKey = (lastUsedAt?: Date) => {
   vi.mocked(ApiKey.findOne).mockResolvedValue({
     _id: 'key-1',
@@ -32,13 +40,23 @@ const storedKey = (lastUsedAt?: Date) => {
   } as never)
 }
 
+/** El negocio de la clave, con su dueño. `null` = el negocio ya no está. */
+const businessOf = (ownerId: string | null = OWNER_ID) => {
+  vi.mocked(Business.findOne).mockReturnValue({
+    select: () => ({ lean: async () => (ownerId ? { ownerId } : null) }),
+  } as never)
+}
+
 describe('resolveAuth con API key', () => {
   beforeEach(() => {
     vi.mocked(ApiKey.findOne).mockReset()
     vi.mocked(ApiKey.updateOne).mockReset()
-    vi.mocked(Business.exists).mockReset()
-    // El negocio de la clave sigue vivo salvo en el caso que se prueba aparte.
-    vi.mocked(Business.exists).mockResolvedValue({ _id: BUSINESS_ID } as never)
+    vi.mocked(Business.findOne).mockReset()
+    vi.mocked(userStillExists).mockReset()
+    // El negocio de la clave sigue vivo, con su dueño, salvo en los casos que
+    // se prueban aparte.
+    businessOf()
+    vi.mocked(userStillExists).mockResolvedValue(true)
   })
 
   it('no escribe lastUsedAt en una lectura, aunque la clave lleve una hora sin usarse', async () => {
@@ -96,11 +114,25 @@ describe('resolveAuth con API key', () => {
     // Una clave sobrevive a su negocio cuando el borrado se quedó a medias.
     // Sin esta comprobación seguiría autenticando contra datos que no existen.
     storedKey(undefined)
-    vi.mocked(Business.exists).mockResolvedValue(null)
+    businessOf(null)
 
     const context = await resolveAuth(request('POST'))
 
     expect(context).toBeNull()
+    expect(ApiKey.updateOne).not.toHaveBeenCalled()
+  })
+
+  it('rechaza la clave cuyo dueño ya no existe, sin escribir lastUsedAt', async () => {
+    // Secuencia del gate: la clave se cuela entre el barrido y el borrado de la
+    // cuenta, y la limpieza falla. El negocio sigue ahí pero su dueño no: la
+    // clave no puede seguir abriendo la puerta de un negocio sin dueño.
+    storedKey(undefined)
+    vi.mocked(userStillExists).mockResolvedValue(false)
+
+    const context = await resolveAuth(request('POST'))
+
+    expect(context).toBeNull()
+    expect(userStillExists).toHaveBeenCalledWith(OWNER_ID)
     expect(ApiKey.updateOne).not.toHaveBeenCalled()
   })
 
@@ -113,6 +145,6 @@ describe('resolveAuth con API key', () => {
     } as never)
 
     expect(await resolveAuth(request('GET'))).toBeNull()
-    expect(Business.exists).not.toHaveBeenCalled()
+    expect(Business.findOne).not.toHaveBeenCalled()
   })
 })

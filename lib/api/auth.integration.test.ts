@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { NextRequest } from 'next/server'
 import { createHash } from 'node:crypto'
 import mongoose from 'mongoose'
-import type { MongoClient } from 'mongodb'
+import { ObjectId, type MongoClient } from 'mongodb'
 
 // Clave de API contra Mongo de verdad: la única forma de comprobar que una clave
 // cuyo negocio ya no existe deja de autenticar.
@@ -66,12 +66,21 @@ suite('resolveAuth con API key contra Mongo', () => {
     await client.close()
   })
 
+  const OWNER_ID = '65a1b2c3d4e5f6071829ab01'
+
   async function seedBusinessWithKey() {
     const business = await Business.create({
-      ownerId: '65a1b2c3d4e5f6071829ab01',
+      ownerId: OWNER_ID,
       name: 'Bar Pepe',
       slug: 'bar-pepe',
       timezone: 'Europe/Madrid',
+    })
+    // La cuenta de acceso del dueño: la escribe el adaptador de NextAuth en
+    // `users`, con el mismo id que el negocio guarda como `ownerId`.
+    await client.db().collection('users').insertOne({
+      _id: new ObjectId(OWNER_ID),
+      name: 'Ana',
+      email: 'ana@example.com',
     })
     await ApiKey.create({
       businessId: business._id.toString(),
@@ -81,13 +90,23 @@ suite('resolveAuth con API key contra Mongo', () => {
     return business
   }
 
-  it('autentica la clave mientras el negocio exista', async () => {
+  it('autentica la clave mientras el negocio y su dueño existan', async () => {
     const business = await seedBusinessWithKey()
 
     expect(await resolveAuthRoute(request())).toEqual({
       businessId: business._id.toString(),
       authType: 'api_key',
     })
+  })
+
+  it('deja de autenticar cuando el dueño ya no existe aunque el negocio siga', async () => {
+    // Secuencia del gate: la clave se coló entre el barrido y el borrado de la
+    // cuenta, y la limpieza falló. El negocio quedó sin dueño y la clave viva
+    // abriría su puerta: ahora deja de valer.
+    await seedBusinessWithKey()
+    await client.db().collection('users').deleteOne({ _id: new ObjectId(OWNER_ID) })
+
+    expect(await resolveAuthRoute(request())).toBeNull()
   })
 
   it('deja de autenticar cuando el negocio ya no existe', async () => {

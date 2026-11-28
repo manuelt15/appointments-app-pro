@@ -352,7 +352,7 @@ suite('app/api/account contra Mongo', () => {
       locks.mockRestore()
     }
 
-    expect(usersLeft).toEqual([1, 1])
+    expect(usersLeft).toEqual([1, 1, 0, 0])
     expect(await ApiKey.countDocuments({ businessId: myId })).toBe(0)
     expect(await SchedulingLock.countDocuments({ key: new RegExp(`^${myId}:`) })).toBe(0)
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
