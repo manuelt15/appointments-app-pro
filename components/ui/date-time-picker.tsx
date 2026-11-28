@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
   addDays,
   addMonths,
@@ -53,6 +53,20 @@ export function scrollSelectedIntoView(list: HTMLElement | null): void {
   list.scrollTop = Math.max(0, active.offsetTop - (list.clientHeight - active.offsetHeight) / 2)
 }
 
+/**
+ * El ref de la lista de horas: guarda el nodo y lo centra en la hora marcada.
+ *
+ * Se devuelve como fábrica para poder probar el cableado tal cual: quitar la
+ * llamada a `scrollSelectedIntoView` deja la lista abriéndose por arriba y el
+ * test lo caza.
+ */
+export function timeListRefCallback(timeListRef: RefObject<HTMLDivElement | null>) {
+  return (node: HTMLDivElement | null) => {
+    timeListRef.current = node
+    scrollSelectedIntoView(node)
+  }
+}
+
 const TIME_SLOTS = Array.from({ length: (24 * 60) / SLOT_MINUTES }, (_, index) => {
   const minutes = index * SLOT_MINUTES
   return {
@@ -73,12 +87,9 @@ export function DateTimePicker({ id, value, onChange, disabled }: Props) {
   // Dos disparadores porque Radix monta el contenido en el primer `open` (ahí entra el ref) y
   // después lo deja en el DOM al cerrar, con data-state="closed" (ahí entra el efecto de
   // `open`). Los dos son anteriores al pintado, así que la lista no salta a la vista.
-  // El ref va con useCallback para no volver a centrar con cada render: si se elige un día con
+  // El ref va memorizado para no volver a centrar con cada render: si se elige un día con
   // la lista abierta, no debe moverse de donde la dejó quien está eligiendo la hora.
-  const attachTimeList = useCallback((node: HTMLDivElement | null) => {
-    timeListRef.current = node
-    scrollSelectedIntoView(node)
-  }, [])
+  const attachTimeList = useMemo(() => timeListRefCallback(timeListRef), [timeListRef])
 
   useLayoutEffect(() => {
     if (!open) return

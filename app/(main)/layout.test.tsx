@@ -51,6 +51,17 @@ beforeEach(() => {
 })
 
 describe('armazón del área privada', () => {
+  it('sin identidad manda a la puerta que borra la cookie muerta', async () => {
+    // Con un token firmado pero sin usuario detrás, el proxy devuelve `/login` a
+    // `/home` y este layout a `/login`: un bucle. Esa ruta borra la cookie y
+    // aterriza en `/login`, así que la llamada es la que rompe el bucle.
+    mocks.auth.mockResolvedValue(null)
+
+    await expect(MainLayout({ children: CHILDREN })).rejects.toThrow('NEXT_REDIRECT')
+
+    expect(mocks.redirect).toHaveBeenCalledWith('/api/session/expired')
+  })
+
   it('sin negocio y sin negocio anotado manda al alta, como siempre', async () => {
     businessReturns(null)
 

@@ -1,5 +1,6 @@
+import type { RefObject } from 'react'
 import { describe, expect, it } from 'vitest'
-import { scrollSelectedIntoView } from './date-time-picker'
+import { scrollSelectedIntoView, timeListRefCallback } from './date-time-picker'
 
 const LIST_HEIGHT = 256 // max-h-64 del contenedor de horas
 const SLOT_HEIGHT = 30
@@ -54,5 +55,28 @@ describe('la lista de horas se coloca en la hora marcada al abrir', () => {
 
   it('no revienta cuando el desplegable aún no ha montado la lista', () => {
     expect(() => scrollSelectedIntoView(null)).not.toThrow()
+  })
+})
+
+describe('el cableado del ref: la lista se centra en cuanto se monta', () => {
+  it('al montar guarda el nodo y lo centra en la hora marcada', () => {
+    // Radix monta la lista en el primer `open`: el ref es el mismo commit, así
+    // que sin esta llamada la lista se abre siempre por arriba y la hora
+    // elegida no se ve.
+    const { element } = fakeList(20)
+    const ref = { current: null } as unknown as RefObject<HTMLDivElement | null>
+
+    timeListRefCallback(ref)(element as unknown as HTMLDivElement)
+
+    expect(ref.current).toBe(element)
+    expect(element.scrollTop).toBeGreaterThan(0)
+  })
+
+  it('al desmontar olvida el nodo y no revienta', () => {
+    const { element } = fakeList(20)
+    const ref = { current: element as unknown as HTMLDivElement } as RefObject<HTMLDivElement | null>
+
+    expect(() => timeListRefCallback(ref)(null)).not.toThrow()
+    expect(ref.current).toBeNull()
   })
 })
