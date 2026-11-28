@@ -1,9 +1,9 @@
 import { createElement, createRef } from 'react'
 import type { ReactNode } from 'react'
 import { readFileSync } from 'node:fs'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderInLocale } from '@/lib/i18n/test-locale'
-import { DeleteAccountDialogBody, DeleteAccountSection } from './delete-account'
+import { DeleteAccountDialogBody, DeleteAccountSection, deleteAccountRequest, dialogStateFromOutcome } from './delete-account'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
 vi.mock('next-auth/react', () => ({ signOut: vi.fn() }))
@@ -155,5 +155,62 @@ describe('cuenta huérfana: el negocio ya no existe', () => {
     expect(html).toContain('href="/history"')
     expect(text).toContain('Empleados: 2')
     expect(text).toContain('Turnos: 3')
+  })
+})
+
+describe('cuando el borrado falla, el usuario se entera', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** El `fetch` del borrado devolviendo lo que diga el caso. */
+  function stubDeleteFetch(response: unknown) {
+    const fetchMock = vi.fn(async () => response)
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('ejecuta el `fetch` del fallo y el error real de la ruta llega a la vista', async () => {
+    const fetchMock = stubDeleteFetch({
+      ok: false,
+      json: async () => ({ success: false, error: 'No se ha podido borrar: quedan turnos' }),
+    })
+
+    const outcome = await deleteAccountRequest(ACCOUNT, 'Bar Pepe', 'No se ha podido borrar la cuenta')
+    const html = body('Bar Pepe', dialogStateFromOutcome(outcome) ?? {})
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/account', expect.objectContaining({ method: 'DELETE' }))
+    expect(html).toContain('role="alert"')
+    expect(visibleText(html)).toContain('No se ha podido borrar: quedan turnos')
+  })
+
+  it('si la ruta pide volver a entrar, el aviso y su botón llegan a la vista', async () => {
+    stubDeleteFetch({ ok: false, json: async () => ({ success: false, details: { reason: 'reauth' } }) })
+
+    const outcome = await deleteAccountRequest(ACCOUNT, 'Bar Pepe', 'No se ha podido borrar la cuenta')
+    const html = body('Bar Pepe', dialogStateFromOutcome(outcome) ?? {})
+
+    expect(visibleText(html)).toContain('Por seguridad, para borrar la cuenta hay que volver a entrar')
+    expect(visibleText(html)).toContain('Volver a entrar')
+  })
+
+  it('si la red se cae, se enseña el mensaje de respaldo en vez de no enseñar nada', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    }))
+
+    const outcome = await deleteAccountRequest(ACCOUNT, 'Bar Pepe', 'No se ha podido borrar la cuenta')
+    const html = body('Bar Pepe', dialogStateFromOutcome(outcome) ?? {})
+
+    expect(html).toContain('role="alert"')
+    expect(visibleText(html)).toContain('Failed to fetch')
+  })
+
+  it('con la respuesta en verde el diálogo no enseña error: la cuenta ya no está', async () => {
+    stubDeleteFetch({ ok: true, json: async () => ({ success: true, data: {} }) })
+
+    const outcome = await deleteAccountRequest(ACCOUNT, 'Bar Pepe', 'No se ha podido borrar la cuenta')
+
+    expect(dialogStateFromOutcome(outcome)).toBeNull()
   })
 })

@@ -143,6 +143,47 @@ export function DeleteAccountDialogBody({
   )
 }
 
+/**
+ * Lo que la ruta responde, traducido a lo que el diálogo tiene que hacer.
+ *
+ * No toca estado a propósito: así el camino del fallo se puede ejecutar de
+ * verdad —con su `fetch` y su respuesta— y comprobar que llega a la vista, que
+ * es justo lo que se rompía cuando un `return` se comía el error.
+ */
+export type DeleteOutcome =
+  | { status: 'deleted' }
+  | { status: 'reauth' }
+  | { status: 'error'; message: string }
+
+export async function deleteAccountRequest(
+  account: AccountSummary,
+  confirmName: string,
+  fallbackMessage: string,
+): Promise<DeleteOutcome> {
+  try {
+    const response = await fetch('/api/account', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(account.orphan ? {} : { confirmName }),
+    })
+    const data = await response.json().catch(() => null)
+    if (response.ok) return { status: 'deleted' }
+    // La ruta exige haberse autenticado hace menos de diez minutos. No es un
+    // fallo: es una vuelta a entrar, y se explica en vez de escupir el error.
+    if (data?.details?.reason === 'reauth') return { status: 'reauth' }
+    return { status: 'error', message: data?.error ?? fallbackMessage }
+  } catch (failure) {
+    return { status: 'error', message: failure instanceof Error ? failure.message : fallbackMessage }
+  }
+}
+
+/** Lo que el diálogo enseña con ese resultado; `null` cuando la cuenta ya no está. */
+export function dialogStateFromOutcome(outcome: DeleteOutcome): { error: string; reauth: boolean } | null {
+  if (outcome.status === 'deleted') return null
+  if (outcome.status === 'reauth') return { error: '', reauth: true }
+  return { error: outcome.message, reauth: false }
+}
+
 export function DeleteAccountSection() {
   const { t } = useLocale()
   const [open, setOpen] = useState(false)
@@ -193,27 +234,25 @@ export function DeleteAccountSection() {
     setError('')
     setReauth(false)
 
+    // Un borrado que falla tiene que verse: el resultado se traduce a lo que el
+    // diálogo enseña, y solo se cierra la sesión cuando la cuenta ya no está.
+    const next = dialogStateFromOutcome(
+      await deleteAccountRequest(account, confirmName, t('settings.account.deleteError')),
+    )
+    if (next) {
+      setError(next.error)
+      setReauth(next.reauth)
+      setDeleting(false)
+      return
+    }
+
+    // La sesión se cierra con la cuenta: ya no hay usuario al que volver. Si
+    // cerrarla falla, se dice: el botón no puede quedarse colgado en «Borrando…»
+    // con la cuenta ya borrada.
     try {
-      const response = await fetch('/api/account', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(account.orphan ? {} : { confirmName }),
-      })
-      const data = await response.json().catch(() => null)
-      if (!response.ok) {
-        // La ruta exige haberse autenticado hace menos de diez minutos. No es un
-        // fallo: es una vuelta a entrar, y se explica en vez de escupir el error.
-        if (data?.details?.reason === 'reauth') {
-          setReauth(true)
-          setDeleting(false)
-          return
-        }
-        throw new Error(data?.error ?? t('settings.account.deleteError'))
-      }
-      // La sesión se cierra con la cuenta: ya no hay usuario al que volver.
       await signOut({ callbackUrl: '/login?deleted=1' })
-    } catch (deleteFailure) {
-      setError(deleteFailure instanceof Error ? deleteFailure.message : t('settings.account.deleteError'))
+    } catch {
+      setError(t('settings.account.deleteError'))
       setDeleting(false)
     }
   }
