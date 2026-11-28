@@ -200,6 +200,8 @@ export const en: typeof es = {
   'settings.account.recordBody':
     'The working-time record has to stay available to your staff and to the Labour Inspectorate. It disappears from here when you delete the account, so download it as a PDF first.',
   'settings.account.recordLink': 'Go to the history to download it',
+  'settings.account.recordOrphan':
+    'The working-time record went with the business: there is nothing left to download.',
   'settings.account.confirmLabel': 'Type the business name to confirm',
   'settings.account.confirmHint': 'It has to match exactly: “{name}”.',
   'settings.account.deleting': 'Deleting…',

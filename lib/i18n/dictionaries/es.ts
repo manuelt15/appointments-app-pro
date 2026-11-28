@@ -198,6 +198,10 @@ export const es = {
   'settings.account.recordBody':
     'El registro de jornada tiene que estar a disposición de tu plantilla y de la Inspección de Trabajo. Al borrar la cuenta desaparece de aquí, así que descárgalo antes en PDF.',
   'settings.account.recordLink': 'Ir al historial para descargarlo',
+  // Sin negocio no hay historial ni exportación: el aviso normal mandaría a
+  // descargar un PDF que ya no existe.
+  'settings.account.recordOrphan':
+    'El registro de jornada se fue con el negocio: ya no hay nada que descargar.',
   'settings.account.confirmLabel': 'Escribe el nombre del negocio para confirmar',
   'settings.account.confirmHint': 'Tiene que coincidir exactamente con «{name}».',
   'settings.account.deleting': 'Borrando…',

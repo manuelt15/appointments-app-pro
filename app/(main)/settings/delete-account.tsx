@@ -87,22 +87,25 @@ export function DeleteAccountDialogBody({
         <p className="text-sm text-body">{t('settings.account.whatStaysBody')}</p>
       </div>
 
-      {/* El aviso también en la huérfana: empleados y turnos siguen ahí hasta
-          que el `DELETE` los borre, y el registro de jornada se va con ellos.
-          El enlace al historial, no: `/history` vive dentro de `(main)` y sin
-          negocio vuelve a pintar esta misma pantalla. Un enlace que devuelve
-          aquí sería un callejón sin salida justo donde se viene a no quedarse
-          atrapado. */}
+      {/* Huérfana: el registro se fue con el negocio, así que aquí no hay nada
+          que descargar y el aviso normal sería una promesa sin puerta. Con
+          negocio, el aviso y su enlace al historial se quedan como estaban.
+          Empleados y turnos sí siguen en la huérfana hasta que el `DELETE`
+          los borre, y eso lo cuentan las líneas de arriba. */}
       <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
-        <h3 className="text-sm font-medium">{t('settings.account.recordTitle')}</h3>
-        <p className="text-sm text-body">{t('settings.account.recordBody')}</p>
-        {!account?.orphan && (
-          <Link
-            href="/history"
-            className="rounded-sm text-sm text-link underline-offset-4 outline-none can-hover:hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
-          >
-            {t('settings.account.recordLink')}
-          </Link>
+        {account?.orphan ? (
+          <p className="text-sm text-body">{t('settings.account.recordOrphan')}</p>
+        ) : (
+          <>
+            <h3 className="text-sm font-medium">{t('settings.account.recordTitle')}</h3>
+            <p className="text-sm text-body">{t('settings.account.recordBody')}</p>
+            <Link
+              href="/history"
+              className="rounded-sm text-sm text-link underline-offset-4 outline-none can-hover:hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
+            >
+              {t('settings.account.recordLink')}
+            </Link>
+          </>
         )}
       </div>
 

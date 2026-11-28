@@ -145,15 +145,26 @@ describe('cuenta huérfana: el negocio ya no existe', () => {
     expect(text).not.toContain('Escribe el nombre del negocio')
   })
 
-  it('avisa de la descarga también en la huérfana, y enseña lo que de verdad se lleva', () => {
-    // El `DELETE` sí borra los empleados y turnos que cuelgan de
-    // `users.businessId`: el aviso y los números tienen que estar aquí igual.
+  it('no manda a descargar nada: el registro se fue con el negocio', () => {
+    // Sin negocio no hay historial ni exportación. Pedir el PDF que ya no
+    // existe manda al usuario a buscar una pantalla que no está.
     const html = body('', { account: { ...ORPHAN, employees: 2, shifts: 3 } })
     const text = visibleText(html)
 
-    expect(text).toContain('Descarga antes el registro de jornada')
+    expect(text).toContain('El registro de jornada se fue con el negocio')
+    expect(text).not.toContain('Descarga antes el registro de jornada')
+    expect(text).not.toContain('descárgalo antes en PDF')
+    // Los números siguen ahí: el `DELETE` sí borra lo que cuelga del negocio.
     expect(text).toContain('Empleados: 2')
     expect(text).toContain('Turnos: 3')
+  })
+
+  it('con negocio sigue el aviso de siempre y no el de la huérfana', () => {
+    const text = visibleText(body(''))
+
+    expect(text).toContain('Descarga antes el registro de jornada')
+    expect(text).toContain('descárgalo antes en PDF')
+    expect(text).not.toContain('se fue con el negocio')
   })
 
   it('no ofrece el enlace al historial: sin negocio, /history devuelve a esta misma pantalla', () => {
