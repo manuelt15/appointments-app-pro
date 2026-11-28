@@ -197,3 +197,16 @@ con collation de fuerza 2 (ignora mayúsculas, respeta tildes), más tests de lo
 **Regla:** cuando se cambia cómo se **escribe** un dato que sirve para identificar, se cambia a la vez
 cómo se **lee**, y en un único sitio. Si el arreglo toca la escritura y no la lectura, no es un
 arreglo: es una avería con fecha.
+
+## Una decisión de producto vive también en los tests y en el README
+
+**Corrección (2026-11-28):** al pedir que el prompt del agente saliera en el idioma de la sesión,
+el código cambió en un minuto y la tanda no estaba terminada: `translated-copy.test.tsx` afirmaba
+lo contrario («never translates the prompt») y el README lo documentaba como decisión.
+**Causa:** «el prompt no se traduce» estaba congelado en tres sitios —implementación, prueba y
+documentación— y solo se había mirado el primero.
+**Fix:** se buscó la frase de la decisión en todo el repo y se corrigieron los tres en el mismo
+commit; la prueba pasó a exigir lo nuevo (prosa en cada idioma, JSON y comandos idénticos).
+**Regla:** antes de revertir una decisión documentada, buscar dónde se afirma (tests, README,
+comentarios) con el texto de la decisión, no con el nombre del fichero. Un test que fija la
+decisión vieja falla por diseño: se actualiza, no se rodea.
