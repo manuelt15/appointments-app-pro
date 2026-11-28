@@ -212,6 +212,8 @@ export const en: typeof es = {
   'settings.account.reauthAction': 'Sign in again',
   'settings.account.orphanLine':
     'This account no longer has a business: the only thing left is to close the account.',
+  'settings.account.orphanTitle': 'Your account',
+  'settings.account.orphanLeave': 'Read the privacy notice',
 
   // Auth
   'auth.signIn': 'Sign in',

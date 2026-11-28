@@ -210,6 +210,8 @@ export const es = {
   'settings.account.reauthAction': 'Volver a entrar',
   'settings.account.orphanLine':
     'El negocio de esta cuenta ya no existe: solo queda cerrar la cuenta.',
+  'settings.account.orphanTitle': 'Tu cuenta',
+  'settings.account.orphanLeave': 'Leer el aviso de privacidad',
 
   // Acceso
   'auth.signIn': 'Entrar',

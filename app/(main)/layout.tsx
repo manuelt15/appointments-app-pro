@@ -4,11 +4,44 @@ import Sidebar from '@/components/layout/Sidebar'
 import { connectDB } from '@/lib/mongodb/client'
 import { Business } from '@/lib/mongodb/models/Business'
 import { userBusinessId } from '@/lib/account/user-record'
-import { DeleteAccountSection } from './settings/delete-account'
+import { OrphanAccountScreen } from './orphan-account'
+import { cn } from '@/lib/utils'
 
 interface MainBusiness {
   _id: { toString(): string }
   name: string
+}
+
+/**
+ * El armazón del área privada: enlace de salto al contenido y una única
+ * `<main>` que es la que lee el foco. Se usa tanto con la barra lateral como sin
+ * ella, para que la pantalla de la cuenta huérfana no sea un callejón sin
+ * salida fuera del armazón.
+ */
+function AreaFrame({
+  sidebar,
+  children,
+  mainClassName,
+}: {
+  sidebar?: React.ReactNode
+  children: React.ReactNode
+  mainClassName?: string
+}) {
+  return (
+    <div className="flex h-screen overflow-hidden bg-background supports-[height:100dvh]:h-dvh">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-foreground focus:outline-2 focus:outline-ring">
+        Skip to main content
+      </a>
+      {sidebar}
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={cn('min-w-0 flex-1 overflow-y-auto overscroll-contain pt-14 md:pt-0', mainClassName)}
+      >
+        {children}
+      </main>
+    </div>
+  )
 }
 
 export default async function MainLayout({ children }: { children: React.ReactNode }) {
@@ -31,24 +64,24 @@ export default async function MainLayout({ children }: { children: React.ReactNo
     if (!(await userBusinessId(session.user.id))) redirect('/business/new')
 
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center px-4 py-10">
-        <DeleteAccountSection />
-      </main>
+      <AreaFrame mainClassName="flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-xl">
+          <OrphanAccountScreen />
+        </div>
+      </AreaFrame>
     )
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background supports-[height:100dvh]:h-dvh">
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-foreground focus:outline-2 focus:outline-ring">
-        Skip to main content
-      </a>
-      <Sidebar
-        business={{ _id: business._id.toString(), name: business.name }}
-        user={{ name: session.user.name, email: session.user.email, image: session.user.image, provider: session.user.provider }}
-      />
-      <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto overscroll-contain pt-14 md:pt-0">
-        {children}
-      </main>
-    </div>
+    <AreaFrame
+      sidebar={
+        <Sidebar
+          business={{ _id: business._id.toString(), name: business.name }}
+          user={{ name: session.user.name, email: session.user.email, image: session.user.image, provider: session.user.provider }}
+        />
+      }
+    >
+      {children}
+    </AreaFrame>
   )
 }

@@ -21,13 +21,20 @@ vi.mock('./settings/delete-account', () => ({
   DeleteAccountSection: () => createElement('p', null, 'pantalla-de-borrado'),
 }))
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   redirect: (path: string) => {
     mocks.redirect(path)
     throw new Error('NEXT_REDIRECT')
   },
 }))
+vi.mock('next-auth/react', () => ({ signOut: vi.fn() }))
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children: React.ReactNode }) =>
+    createElement('a', { href }, children),
+}))
 
 import MainLayout from './layout'
+import { renderInLocale } from '@/lib/i18n/test-locale'
 
 const OWNER = '65a1b2c3d4e5f6071829ab01'
 const CHILDREN = createElement('p', null, 'contenido')
@@ -58,10 +65,25 @@ describe('armazón del área privada', () => {
     businessReturns(null)
     mocks.userBusinessId.mockResolvedValue('65a1b2c3d4e5f6071829ab99')
 
-    const html = renderToStaticMarkup(await MainLayout({ children: CHILDREN }))
+    const html = renderInLocale('es', await MainLayout({ children: CHILDREN }))
 
     expect(mocks.redirect).not.toHaveBeenCalled()
     expect(html).toContain('pantalla-de-borrado')
+  })
+
+  it('la pantalla de la cuenta huérfana deja salir: armazón, cerrar sesión y un enlace fuera', async () => {
+    // Quien no quiera borrar —o a quien el borrado le falle— no puede quedarse
+    // encerrado aquí: la pantalla va dentro del armazón de siempre, con cerrar
+    // sesión a la vista y un enlace a una página que no exige negocio.
+    businessReturns(null)
+    mocks.userBusinessId.mockResolvedValue('65a1b2c3d4e5f6071829ab99')
+
+    const html = renderInLocale('es', await MainLayout({ children: CHILDREN }))
+
+    expect(html).toContain('id="main-content"')
+    expect(html).toContain('href="#main-content"')
+    expect(html).toContain('Cerrar sesión')
+    expect(html).toContain('href="/privacy"')
   })
 
   it('con negocio monta el armazón de siempre, sin consultar la cuenta', async () => {
