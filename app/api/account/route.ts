@@ -53,7 +53,11 @@ export async function GET() {
   if (!session?.user?.id) return apiError('Unauthorized', 401)
 
   const business = await ownerBusiness(session.user.id)
-  if (!business) return apiError('Business not found', 404)
+  // Sin negocio no hay 404: la cuenta puede estar huérfana (el negocio se borró
+  // a mano o un borrado anterior murió a mitad) y lo único que queda es cerrar
+  // la cuenta. El diálogo necesita saberlo para no pedir un nombre que ya no
+  // existe. El caso normal no cambia.
+  if (!business) return apiSuccess({ orphan: true, name: null, employees: 0, shifts: 0 })
 
   const businessId = business._id.toString()
   const [employees, shifts] = await Promise.all([

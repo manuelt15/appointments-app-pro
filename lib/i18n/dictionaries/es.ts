@@ -208,6 +208,8 @@ export const es = {
   'settings.account.reauthBody':
     'Por seguridad, para borrar la cuenta hay que volver a entrar: la sesión que tienes abierta lleva más de 10 minutos.',
   'settings.account.reauthAction': 'Volver a entrar',
+  'settings.account.orphanLine':
+    'El negocio de esta cuenta ya no existe: solo queda cerrar la cuenta.',
 
   // Acceso
   'auth.signIn': 'Entrar',

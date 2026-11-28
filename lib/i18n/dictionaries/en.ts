@@ -210,6 +210,8 @@ export const en: typeof es = {
   'settings.account.reauthBody':
     'For your security, deleting the account needs a fresh sign-in: this session has been open for more than 10 minutes.',
   'settings.account.reauthAction': 'Sign in again',
+  'settings.account.orphanLine':
+    'This account no longer has a business: the only thing left is to close the account.',
 
   // Auth
   'auth.signIn': 'Sign in',

@@ -3,6 +3,8 @@ import { auth } from '@/auth'
 import Sidebar from '@/components/layout/Sidebar'
 import { connectDB } from '@/lib/mongodb/client'
 import { Business } from '@/lib/mongodb/models/Business'
+import { userBusinessId } from '@/lib/account/user-record'
+import { DeleteAccountSection } from './settings/delete-account'
 
 interface MainBusiness {
   _id: { toString(): string }
@@ -21,7 +23,19 @@ export default async function MainLayout({ children }: { children: React.ReactNo
   const business = await Business.findOne({ ownerId: session.user.id })
     .select('_id name')
     .lean<MainBusiness>()
-  if (!business) redirect('/business/new')
+  if (!business) {
+    // Sin documento de negocio pero con un negocio anotado en la cuenta: existió
+    // y ya no está (se borró a mano o un borrado de cuenta murió a mitad). No se
+    // ofrece el alta —crear otro encima dejaría los datos viejos colgando y las
+    // claves sin dueño— sino la pantalla donde se termina de cerrar la cuenta.
+    if (!(await userBusinessId(session.user.id))) redirect('/business/new')
+
+    return (
+      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center px-4 py-10">
+        <DeleteAccountSection />
+      </main>
+    )
+  }
 
   return (
     <div className="flex h-screen overflow-hidden bg-background supports-[height:100dvh]:h-dvh">

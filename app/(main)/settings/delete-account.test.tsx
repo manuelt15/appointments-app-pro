@@ -130,3 +130,24 @@ describe('cuerpo del diálogo de borrado', () => {
     expect(source).toContain("signOut(")
   })
 })
+
+describe('cuenta huérfana: el negocio ya no existe', () => {
+  const ORPHAN = { name: null, employees: 0, shifts: 0, orphan: true }
+
+  it('lo explica en una línea y deja borrar sin escribir ningún nombre', () => {
+    const html = body('', { account: ORPHAN })
+    const text = visibleText(html)
+
+    expect(text).toContain('El negocio de esta cuenta ya no existe')
+    expect(confirmButton(html)).not.toMatch(/\sdisabled(=""|\s|>)/)
+    // No hay nombre que comparar: el campo sobra.
+    expect(html).not.toContain('id="delete-account-confirm"')
+    expect(text).not.toContain('Escribe el nombre del negocio')
+  })
+
+  it('no ofrece descargar un registro de jornada que ya no existe', () => {
+    const html = body('', { account: ORPHAN })
+
+    expect(visibleText(html)).not.toContain('Descarga antes el registro de jornada')
+  })
+})

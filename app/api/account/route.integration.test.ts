@@ -59,6 +59,7 @@ const suite = config.throwaway ? describe : describe.skip
 type DeleteRoute = (request: NextRequest) => Promise<Response>
 
 let removeAccount: DeleteRoute
+let readAccount: () => Promise<Response>
 let client: MongoClient
 let db: Db
 
@@ -162,9 +163,11 @@ function deleteRequest(confirmName: string) {
   })
 }
 
-suite('DELETE /api/account contra Mongo', () => {
+suite('app/api/account contra Mongo', () => {
   beforeAll(async () => {
-    removeAccount = (await import('./route')).DELETE
+    const route = await import('./route')
+    removeAccount = route.DELETE
+    readAccount = route.GET
     const { connectDB, clientPromise } = await import('@/lib/mongodb/client')
     await connectDB()
     client = await clientPromise
@@ -393,7 +396,7 @@ suite('DELETE /api/account contra Mongo', () => {
     }
 
     expect(failed).toBe(true)
-    // La cuenta de acceso ya no está: es lo primero que se borra.
+    // La cuenta de acceso ya no está: se borra antes que los hijos.
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
     // Y el acceso está cortado aunque queden turnos y empleados sin dueño.
     expect(await removeAccount(deleteRequest(mine.name))).toHaveProperty('status', 401)
@@ -425,5 +428,42 @@ suite('DELETE /api/account contra Mongo', () => {
 
     expect(await Business.findById(theirs._id).lean()).not.toBeNull()
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OTHER_ID) })).toBe(1)
+  })
+
+  describe('GET /api/account', () => {
+    it('con negocio devuelve el nombre y los números, como siempre', async () => {
+      const { mine } = await seed()
+      await signIn(OWNER_ID)
+
+      const response = await readAccount()
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        success: true,
+        data: { name: mine.name, employees: 2, shifts: 3 },
+      })
+    })
+
+    it('con la cuenta huérfana responde 200 con orphan, no 404', async () => {
+      const { mine } = await seed()
+      await signIn(OWNER_ID)
+      // El negocio ya no está y solo queda cerrar la cuenta: el diálogo tiene
+      // que poder abrirse, y un 404 lo dejaba en error.
+      await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
+
+      const response = await readAccount()
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        success: true,
+        data: { orphan: true, name: null, employees: 0, shifts: 0 },
+      })
+    })
+
+    it('sin sesión responde 401', async () => {
+      await seed()
+
+      expect((await readAccount()).status).toBe(401)
+    })
   })
 })

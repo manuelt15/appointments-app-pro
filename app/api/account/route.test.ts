@@ -372,9 +372,19 @@ describe('GET /api/account', () => {
     expect(mocks.shiftCount).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
   })
 
-  it('responde 404 si el negocio ya no existe', async () => {
+  it('con sesión válida y sin negocio responde 200 con orphan, no 404', async () => {
+    // Cuenta huérfana: el negocio ya no está y solo queda cerrar la cuenta.
+    // Un 404 aquí dejaba el diálogo en error y la cuenta imposible de terminar.
     findOneReturns(null)
 
-    expect((await GET()).status).toBe(404)
+    const response = await GET()
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { orphan: true, name: null, employees: 0, shifts: 0 },
+    })
+    expect(mocks.employeeCount).not.toHaveBeenCalled()
+    expect(mocks.shiftCount).not.toHaveBeenCalled()
   })
 })
