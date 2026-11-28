@@ -26,9 +26,9 @@ describe('aviso del login tras cerrar la cuenta', () => {
 
 describe('el texto de la supresión pendiente dice lo que el código garantiza', () => {
   // La cuenta está cerrada y el acceso, cortado, pero la supresión solo queda
-  // pendiente: se completará, sin prometer que no haya nada que hacer ni dar
+  // pendiente de revisión: sin prometer que se complete sola, ni que no haya
   // plazos que el cron no controla.
-  it('en español, las dos cadenas dicen cerrada, cortada, pendiente y se completará', () => {
+  it('en español, las dos cadenas dicen cerrada, cortada y pendiente de revisión', () => {
     for (const text of [
       es['settings.account.deletionPending'],
       es['auth.accountDeletionPending'],
@@ -36,7 +36,7 @@ describe('el texto de la supresión pendiente dice lo que el código garantiza',
       expect(text).toContain('cerrada')
       expect(text).toContain('acceso, cortado')
       expect(text).toContain('queda pendiente')
-      expect(text).toContain('se completará')
+      expect(text).toContain('pendiente de revisión')
       expect(text).not.toContain('no necesitas hacer nada más')
       expect(text).not.toMatch(/en \d+ (horas?|días?)/)
     }
@@ -49,8 +49,8 @@ describe('el texto de la supresión pendiente dice lo que el código garantiza',
     ]) {
       expect(text).toContain('closed')
       expect(text).toContain('access is cut off')
-      expect(text).toContain('still pending')
-      expect(text).toContain('will be completed')
+      expect(text).toContain('pending review')
+      expect(text).not.toContain('will be completed')
       expect(text).not.toContain('nothing else you need to do')
       expect(text).not.toMatch(/in \d+ (hours?|days?)/)
     }

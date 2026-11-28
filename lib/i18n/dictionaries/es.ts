@@ -219,7 +219,7 @@ export const es = {
   // revise una persona. Sin plazo y sin prometer que no haya nada que hacer: se
   // dice lo que se sabe, que es que la supresión queda pendiente.
   'settings.account.deletionPending':
-    'Tu cuenta ya está cerrada y el acceso, cortado. La supresión de tus datos queda pendiente y se completará; hasta entonces puede quedar información de tu cuenta en nuestros sistemas.',
+    'Tu cuenta ya está cerrada y el acceso, cortado. La supresión de tus datos queda pendiente de revisión; hasta entonces puede quedar información de tu cuenta en nuestros sistemas.',
   'settings.account.orphanTitle': 'Tu cuenta',
   'settings.account.orphanLeave': 'Leer el aviso de privacidad',
 
@@ -248,9 +248,9 @@ export const es = {
   'auth.accountDeleted': 'Cuenta borrada. Tus datos ya no están.',
   // Supresión pendiente: la cuenta está cerrada, pero el borrado no se ha
   // podido terminar. Aquí no se dice que los datos ya no están ni que no haya
-  // nada que hacer: queda pendiente y se completará.
+  // nada que hacer: queda pendiente de revisión.
   'auth.accountDeletionPending':
-    'Tu cuenta está cerrada y el acceso, cortado. La supresión de tus datos queda pendiente y se completará; hasta entonces puede quedar información de tu cuenta en nuestros sistemas.',
+    'Tu cuenta está cerrada y el acceso, cortado. La supresión de tus datos queda pendiente de revisión; hasta entonces puede quedar información de tu cuenta en nuestros sistemas.',
   'auth.invalidCredentials': 'Correo o contraseña incorrectos',
   'auth.signInFailed': 'No se ha podido entrar. Inténtalo de nuevo.',
   'auth.register.title': 'Crear cuenta',

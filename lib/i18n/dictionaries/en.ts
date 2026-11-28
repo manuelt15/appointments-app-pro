@@ -215,7 +215,7 @@ export const en: typeof es = {
   'settings.account.orphanLine':
     'This account no longer has a business: the only thing left is to close the account.',
   'settings.account.deletionPending':
-    'Your account is now closed and access is cut off. Deleting your data is still pending and will be completed; until then some information from your account may remain in our systems.',
+    'Your account is now closed and access is cut off. Deleting your data is pending review; until then some information from your account may remain in our systems.',
   'settings.account.orphanTitle': 'Your account',
   'settings.account.orphanLeave': 'Read the privacy notice',
 
@@ -243,7 +243,7 @@ export const en: typeof es = {
   'auth.login.oauthNeedsConsent': 'Accept the privacy notice above to continue with Google or GitHub.',
   'auth.accountDeleted': 'Account deleted. Your data is gone.',
   'auth.accountDeletionPending':
-    'Your account is closed and access is cut off. Deleting your data is still pending and will be completed; until then some information from your account may remain in our systems.',
+    'Your account is closed and access is cut off. Deleting your data is pending review; until then some information from your account may remain in our systems.',
   'auth.invalidCredentials': 'Invalid email or password',
   'auth.signInFailed': 'Sign in failed. Try again.',
   'auth.register.title': 'Create account',

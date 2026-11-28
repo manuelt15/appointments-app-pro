@@ -249,12 +249,12 @@ describe('cuando la supresión no se ha podido terminar, la interfaz no dice que
     const text = visibleText(html)
 
     // Ni «cuenta borrada» ni un error seco: la cuenta está cerrada y el acceso,
-    // cortado; la supresión queda pendiente y se completará. No se promete que
+    // cortado; la supresión queda pendiente de revisión. No se promete que
     // no haya nada que hacer ni se da un plazo que el código no controla.
     expect(text).toContain('Tu cuenta ya está cerrada')
     expect(text).toContain('el acceso, cortado')
     expect(text).toContain('queda pendiente')
-    expect(text).toContain('se completará')
+    expect(text).toContain('pendiente de revisión')
     expect(text).not.toContain('no necesitas hacer nada más')
     expect(text).not.toContain('No se ha podido borrar la cuenta')
     // Sin plazo prometido: no se controla cuándo pasa el cron.
