@@ -157,7 +157,7 @@ Crea `.mcp.json` en la raíz (está en `.gitignore`, no se sube al repo):
 ```json
 {
   "mcpServers": {
-    "shifts": {
+    "turnos": {
       "command": "node",
       "args": ["./mcp/dist/index.js"],
       "env": {
