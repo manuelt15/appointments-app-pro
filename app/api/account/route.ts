@@ -53,49 +53,70 @@ export async function GET() {
   return apiSuccess({ name: business.name, employees, shifts })
 }
 
-export async function DELETE(request: NextRequest) {
-  const session = await auth()
-  const userId = session?.user?.id
-  if (!userId) return apiError('Unauthorized', 401)
-
-  await connectDB()
-  const business = await Business.findOne({ ownerId: userId }).lean<OwnerBusiness>()
-  if (!business) return apiError('Business not found', 404)
-  // Última guarda antes de un borrado irreversible: el negocio tiene que ser de
-  // quien lo pide. A quien no lo es no se le dice si el negocio existe.
-  if (business.ownerId !== userId) {
-    return apiError('Only the business owner can delete the account', 403)
-  }
-
-  const body = await request.json().catch(() => null)
-  const parsed = ConfirmSchema.safeParse(body)
-  if (!parsed.success) return apiError('confirmName is required', 400)
-
-  if (!matchesBusinessName(business.name, parsed.data.confirmName)) {
-    return apiError('confirmName must match the business name exactly', 400)
-  }
-
-  const businessId = business._id.toString()
-
-  // Primero lo que cuelga del negocio, después el negocio y por último la cuenta
-  // de acceso. Todos los filtros llevan `businessId`: ningún documento de otro
-  // negocio entra en el borrado.
-  const apiKeys = await ApiKey.deleteMany({ businessId })
-  await SchedulingLock.deleteMany({ key: new RegExp(`^${escapeRegExp(businessId)}:`) })
-  const shifts = await Shift.deleteMany({ businessId })
-  const employees = await Employee.deleteMany({ businessId })
-  await Business.deleteOne({ _id: business._id, ownerId: userId })
-
+// La cuenta de acceso de NextAuth: `accounts`, `sessions` y `users`. Vivir aquí
+// y no dentro de la rama del negocio es lo que hace la operación idempotente:
+// se ejecuta siempre, aunque el negocio ya no exista.
+async function deleteAccountRecords(userId: string) {
   const client = await clientPromise
   const db = client.db()
   const id = accountId(userId)
   await db.collection('accounts').deleteMany({ userId: id })
   await db.collection('sessions').deleteMany({ userId: id })
   await db.collection<{ _id: ObjectId | string }>('users').deleteOne({ _id: id })
+}
 
-  return apiSuccess({
-    employees: employees.deletedCount,
-    shifts: shifts.deletedCount,
-    apiKeys: apiKeys.deletedCount,
-  })
+export async function DELETE(request: NextRequest) {
+  const session = await auth()
+  const userId = session?.user?.id
+  // El 404 solo tiene sentido para quien no trae sesión válida; con sesión, la
+  // única salida es terminar el borrado.
+  if (!userId) return apiError('Unauthorized', 401)
+
+  await connectDB()
+  const business = await Business.findOne({ ownerId: userId }).lean<OwnerBusiness>()
+
+  const counts = { employees: 0, shifts: 0, apiKeys: 0 }
+
+  // Sin negocio no hay nombre que comparar: o se borró a mano, o un intento
+  // anterior se quedó a medias entre el negocio y la cuenta. Pedir `confirmName`
+  // aquí dejaría una cuenta viva y una sesión válida que ya no se puede borrar
+  // desde ningún sitio, así que se permite la limpieza sin nombre. El nombre
+  // sigue siendo obligatorio cuando hay negocio, que es cuando hay algo que
+  // confirmar.
+  if (business) {
+    // Última guarda antes de un borrado irreversible: el negocio tiene que ser de
+    // quien lo pide. A quien no lo es no se le dice si el negocio existe.
+    if (business.ownerId !== userId) {
+      return apiError('Only the business owner can delete the account', 403)
+    }
+
+    const body = await request.json().catch(() => null)
+    const parsed = ConfirmSchema.safeParse(body)
+    if (!parsed.success) return apiError('confirmName is required', 400)
+
+    if (!matchesBusinessName(business.name, parsed.data.confirmName)) {
+      return apiError('confirmName must match the business name exactly', 400)
+    }
+
+    const businessId = business._id.toString()
+
+    // Primero lo que cuelga del negocio, después el negocio y por último la cuenta
+    // de acceso. Todos los filtros llevan `businessId`: ningún documento de otro
+    // negocio entra en el borrado.
+    const apiKeys = await ApiKey.deleteMany({ businessId })
+    await SchedulingLock.deleteMany({ key: new RegExp(`^${escapeRegExp(businessId)}:`) })
+    const shifts = await Shift.deleteMany({ businessId })
+    const employees = await Employee.deleteMany({ businessId })
+    await Business.deleteOne({ _id: business._id, ownerId: userId })
+
+    counts.employees = employees.deletedCount
+    counts.shifts = shifts.deletedCount
+    counts.apiKeys = apiKeys.deletedCount
+  }
+
+  await deleteAccountRecords(userId)
+
+  // Repetir la llamada deja estos mismos ceros sin error: la segunda vez el
+  // negocio ya no está y los borrados no encuentran nada.
+  return apiSuccess(counts)
 }

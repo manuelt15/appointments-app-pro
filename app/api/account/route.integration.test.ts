@@ -181,4 +181,54 @@ suite('DELETE /api/account contra Mongo', () => {
     expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OTHER_ID) })).toBe(1)
     expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OTHER_ID) })).toBe(1)
   })
+
+  it('con el negocio borrado a mano termina de borrar la cuenta huérfana, sin pedir el nombre', async () => {
+    const { mine, theirs } = await seed()
+    // El negocio desaparece por fuera, o un intento anterior murió justo aquí:
+    // quedan la cuenta de acceso y la sesión, y ya no hay nombre que confirmar.
+    await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
+
+    const response = await removeAccount(deleteRequest(''))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 0, shifts: 0, apiKeys: 0 },
+    })
+
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+
+    // La otra persona no se toca.
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OTHER_ID) })).toBe(1)
+    expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OTHER_ID) })).toBe(1)
+    expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OTHER_ID) })).toBe(1)
+    expect(await Business.findById(theirs._id).lean()).not.toBeNull()
+  })
+
+  it('dos llamadas seguidas no revientan y la segunda responde con ceros', async () => {
+    const { mine, theirs } = await seed()
+
+    const first = await removeAccount(deleteRequest(mine.name))
+    const second = await removeAccount(deleteRequest(mine.name))
+
+    expect(first.status).toBe(200)
+    expect(await first.json()).toEqual({
+      success: true,
+      data: { employees: 2, shifts: 3, apiKeys: 1 },
+    })
+    expect(second.status).toBe(200)
+    expect(await second.json()).toEqual({
+      success: true,
+      data: { employees: 0, shifts: 0, apiKeys: 0 },
+    })
+
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+
+    expect(await Business.findById(theirs._id).lean()).not.toBeNull()
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OTHER_ID) })).toBe(1)
+  })
 })

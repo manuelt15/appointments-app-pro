@@ -137,13 +137,50 @@ describe('DELETE /api/account', () => {
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
   })
 
-  it('responde 404 si el negocio ya no existe', async () => {
+  it('con el negocio ya borrado termina la limpieza de la cuenta y responde con ceros', async () => {
+    // El negocio se borró a mano, o un intento anterior se quedó a medias entre
+    // el negocio y la cuenta. La sesión sigue viva y no hay nombre que comparar:
+    // bloquearlo aquí dejaría una cuenta imposible de borrar desde ningún sitio.
     findOneReturns(null)
 
-    const response = await DELETE(deleteRequest())
+    const response = await DELETE(deleteRequest({}))
 
-    expect(response.status).toBe(404)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 0, shifts: 0, apiKeys: 0 },
+    })
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.shiftDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+
+    const userId = new ObjectId(OWNER)
+    expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId })
+    expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: userId })
+  })
+
+  it('dos llamadas seguidas no revientan: la segunda responde 200 con ceros', async () => {
+    // Doble clic: la primera borra el negocio y la cuenta; la segunda encuentra
+    // solo la cuenta huérfana y tiene que terminar en verde, no en error.
+    mocks.businessFindOne
+      .mockReturnValueOnce({ lean: async () => storedBusiness() })
+      .mockReturnValue({ lean: async () => null })
+    mocks.employeeDeleteMany.mockResolvedValueOnce({ deletedCount: 4 }).mockResolvedValue({ deletedCount: 0 })
+    mocks.shiftDeleteMany.mockResolvedValueOnce({ deletedCount: 27 }).mockResolvedValue({ deletedCount: 0 })
+    mocks.apiKeyDeleteMany.mockResolvedValueOnce({ deletedCount: 2 }).mockResolvedValue({ deletedCount: 0 })
+
+    const first = await DELETE(deleteRequest())
+    const second = await DELETE(deleteRequest())
+
+    expect(first.status).toBe(200)
+    expect(await first.json()).toEqual({ success: true, data: { employees: 4, shifts: 27, apiKeys: 2 } })
+    expect(second.status).toBe(200)
+    expect(await second.json()).toEqual({ success: true, data: { employees: 0, shifts: 0, apiKeys: 0 } })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledTimes(2)
+    expect(mocks.accountsDeleteMany).toHaveBeenCalledTimes(2)
+    expect(mocks.sessionsDeleteMany).toHaveBeenCalledTimes(2)
   })
 
   it('borra solo lo del negocio del dueño, en orden, y devuelve los conteos', async () => {
