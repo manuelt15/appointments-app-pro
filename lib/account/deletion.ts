@@ -114,3 +114,67 @@ export async function purgeAccountRecords(target: PurgeTarget): Promise<Deletion
 
   return counts
 }
+
+export type PendingDeletionRun = {
+  /** Cuentas cuya supresión ha quedado terminada en esta pasada. */
+  completed: string[]
+  /** Cuentas que siguen marcadas porque no se han podido terminar. */
+  pending: string[]
+}
+
+/**
+ * Termina las supresiones que quedaron a medias.
+ *
+ * Busca las cuentas marcadas (`users.deletionStartedAt`) y repite el barrido
+ * completo: claves, candados, turnos, empleados, negocio y, al final, la
+ * identidad. La llama el cron de retención (ver `app/api/cron/retention`).
+ *
+ * Idempotente: una cuenta ya cerrada no está marcada y no se vuelve a tocar;
+ * repetir el barrido sobre una a medias solo encuentra lo que falte.
+ *
+ * Si no hay `businessId` que seguir —cuenta anterior a ese campo, con el
+ * negocio ya borrado— la cuenta **sigue marcada** (sin acceso) y se declara en
+ * `pending`: sus datos no se pueden alcanzar, así que darla por suprimida sería
+ * mentir sobre datos personales. Lo mismo si un paso falla.
+ */
+export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
+  const db = (await clientPromise).db()
+  const users = await db
+    .collection<UserRow>('users')
+    .find({ deletionStartedAt: { $exists: true } }, { projection: { _id: 1, businessId: 1 } })
+    .toArray()
+
+  const completed: string[] = []
+  const pending: string[] = []
+
+  for (const user of users) {
+    const userId = user._id.toString()
+
+    // El negocio puede seguir existiendo aunque `users.businessId` falte: las
+    // cuentas anteriores a ese campo se resuelven por dueño.
+    const business = await Business.findOne({ ownerId: userId })
+      .select('_id')
+      .lean<{ _id: ObjectId }>()
+    const businessId = business?._id.toString() ?? user.businessId ?? null
+
+    if (!businessId) {
+      pending.push(userId)
+      console.warn(
+        `[account-deletion] ${userId}: supresión pendiente de revisión, sin businessId que seguir`,
+      )
+      continue
+    }
+
+    try {
+      await purgeAccountRecords({ userId, businessId, businessObjectId: business?._id })
+      completed.push(userId)
+      console.log(`[account-deletion] ${userId}: supresión completada (negocio ${businessId})`)
+    } catch (failure) {
+      pending.push(userId)
+      const message = failure instanceof Error ? failure.message : String(failure)
+      console.error(`[account-deletion] ${userId}: sigue marcada, no se ha podido completar (${message})`)
+    }
+  }
+
+  return { completed, pending }
+}

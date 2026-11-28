@@ -5,6 +5,9 @@ const deleteMany = vi.fn()
 const toArray = vi.fn()
 const countDocuments = vi.fn()
 const deleteOne = vi.fn()
+const finishPendingDeletions = vi.fn()
+
+vi.mock('@/lib/account/deletion', () => ({ finishPendingDeletions }))
 
 vi.mock('@/lib/mongodb/client', () => ({
   connectDB: async () => {},
@@ -33,8 +36,10 @@ describe('GET /api/cron/retention', () => {
     toArray.mockReset()
     countDocuments.mockReset()
     deleteOne.mockReset()
+    finishPendingDeletions.mockReset()
     deleteMany.mockResolvedValue({ deletedCount: 3 })
     toArray.mockResolvedValue([])
+    finishPendingDeletions.mockResolvedValue({ completed: [], pending: [] })
     vi.stubEnv('CRON_SECRET', 'secreto-de-prueba')
   })
 
@@ -72,5 +77,27 @@ describe('GET /api/cron/retention', () => {
     await GET(request('Bearer secreto-de-prueba'))
 
     expect(deleteOne).not.toHaveBeenCalled()
+  })
+
+  it('termina las supresiones pendientes en la misma pasada y las cuenta', async () => {
+    // La marca de borrado (`users.deletionStartedAt`) deja la cuenta sin acceso
+    // pero con la identidad viva: este cron es quien termina lo que un borrado
+    // interrumpido dejó a medias.
+    finishPendingDeletions.mockResolvedValue({ completed: ['cuenta-a'], pending: ['cuenta-b', 'cuenta-c'] })
+
+    const response = await GET(request('Bearer secreto-de-prueba'))
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(finishPendingDeletions).toHaveBeenCalledTimes(1)
+    // Una cerrada y dos que no se pueden cerrar: se declaran, no se dan por buenas.
+    expect(body.data.deletions).toEqual({ completed: 1, pending: 2 })
+  })
+
+  it('no intenta cerrar supresiones sin el secreto de Vercel Cron', async () => {
+    const response = await GET(request())
+
+    expect(response.status).toBe(401)
+    expect(finishPendingDeletions).not.toHaveBeenCalled()
   })
 })

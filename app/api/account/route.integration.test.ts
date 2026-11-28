@@ -60,6 +60,7 @@ type DeleteRoute = (request: NextRequest) => Promise<Response>
 
 let removeAccount: DeleteRoute
 let readAccount: () => Promise<Response>
+let finishPendingDeletions: () => Promise<{ completed: string[]; pending: string[] }>
 let client: MongoClient
 let db: Db
 
@@ -168,6 +169,8 @@ suite('app/api/account contra Mongo', () => {
     const route = await import('./route')
     removeAccount = route.DELETE
     readAccount = route.GET
+    const deletion = await import('@/lib/account/deletion')
+    finishPendingDeletions = deletion.finishPendingDeletions
     const { connectDB, clientPromise } = await import('@/lib/mongodb/client')
     await connectDB()
     client = await clientPromise
@@ -464,6 +467,96 @@ suite('app/api/account contra Mongo', () => {
 
     expect(await Business.findById(theirs._id).lean()).not.toBeNull()
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OTHER_ID) })).toBe(1)
+  })
+
+  describe('limpieza de supresiones pendientes', () => {
+    it('termina la supresión que murió tras borrar los turnos: no queda ni un dato', async () => {
+      const { mine, theirs } = await seed()
+      await signIn(OWNER_ID)
+      const myId = mine._id.toString()
+
+      // El fallo entra justo después de barrer los turnos, con la cuenta ya
+      // marcada: es el estado que antes no tenía salida.
+      const { Employee } = await import('@/lib/mongodb/models/Employee')
+      const failing = vi.spyOn(Employee, 'deleteMany').mockRejectedValueOnce(new Error('proceso muerto'))
+      await expect(removeAccount(deleteRequest(mine.name))).rejects.toThrow('proceso muerto')
+      failing.mockRestore()
+
+      const run = await finishPendingDeletions()
+
+      expect(run.completed).toEqual([OWNER_ID])
+      expect(run.pending).toEqual([])
+
+      expect(await Business.findById(mine._id).lean()).toBeNull()
+      expect(await Employee.countDocuments({ businessId: myId })).toBe(0)
+      expect(await Shift.countDocuments({ businessId: myId })).toBe(0)
+      expect(await ApiKey.countDocuments({ businessId: myId })).toBe(0)
+      expect(await SchedulingLock.countDocuments({ key: new RegExp(`^${myId}:`) })).toBe(0)
+      expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+      expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+      expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+
+      // Y la otra cuenta sigue entera.
+      expect(await Business.findById(theirs._id).lean()).not.toBeNull()
+      expect(await Employee.countDocuments({ businessId: theirs._id.toString() })).toBe(2)
+      expect(await db.collection('users').countDocuments({ _id: new ObjectId(OTHER_ID) })).toBe(1)
+    })
+
+    it('es idempotente: la segunda pasada no encuentra nada que cerrar', async () => {
+      const { mine } = await seed()
+      await signIn(OWNER_ID)
+
+      const { Employee } = await import('@/lib/mongodb/models/Employee')
+      const failing = vi.spyOn(Employee, 'deleteMany').mockRejectedValueOnce(new Error('proceso muerto'))
+      await expect(removeAccount(deleteRequest(mine.name))).rejects.toThrow('proceso muerto')
+      failing.mockRestore()
+
+      const first = await finishPendingDeletions()
+      const second = await finishPendingDeletions()
+
+      expect(first.completed).toEqual([OWNER_ID])
+      expect(second.completed).toEqual([])
+      expect(second.pending).toEqual([])
+      expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    })
+
+    it('una cuenta antigua sin businessId no se da por suprimida: sigue marcada y se dice', async () => {
+      // Cuenta anterior a `users.businessId` y con el negocio ya borrado: no hay
+      // identificador que seguir y sus datos no se pueden alcanzar. Se deja
+      // marcada (sin acceso) y se declara pendiente, nunca como terminada.
+      const { mine } = await seed()
+      await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
+      await db.collection('users').updateOne(
+        { _id: new ObjectId(OWNER_ID) },
+        { $unset: { businessId: '' }, $set: { deletionStartedAt: new Date() } },
+      )
+
+      const run = await finishPendingDeletions()
+
+      expect(run.completed).toEqual([])
+      expect(run.pending).toEqual([OWNER_ID])
+      expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(1)
+      // Los datos siguen ahí: nadie los ha dado por borrados.
+      expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(2)
+    })
+
+    it('termina una cuenta antigua sin businessId cuando el negocio aún existe', async () => {
+      // La copia en `users.businessId` falta, pero el negocio se puede resolver
+      // por dueño: no hay razón para dejarla pendiente.
+      const { mine } = await seed()
+      await db.collection('users').updateOne(
+        { _id: new ObjectId(OWNER_ID) },
+        { $unset: { businessId: '' }, $set: { deletionStartedAt: new Date() } },
+      )
+
+      const run = await finishPendingDeletions()
+
+      expect(run.completed).toEqual([OWNER_ID])
+      expect(run.pending).toEqual([])
+      expect(await Business.findById(mine._id).lean()).toBeNull()
+      expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(0)
+      expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    })
   })
 
   describe('GET /api/account', () => {

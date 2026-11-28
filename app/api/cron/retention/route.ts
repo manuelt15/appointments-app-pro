@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { apiError, apiSuccess } from '@/lib/api/response'
 import { clientPromise, connectDB } from '@/lib/mongodb/client'
+import { finishPendingDeletions } from '@/lib/account/deletion'
 import { canonicalEmployeeId } from '@/lib/shifts/validation'
 import {
   anonymizedEmployeeFilter,
@@ -41,5 +42,16 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return apiSuccess({ cutoff: cutoff.toISOString(), years: RETENTION_YEARS, deletedShifts: deletedCount, deletedEmployees })
+  // Las cuentas marcadas en supresión quedaron sin acceso pero con la identidad
+  // viva: aquí se termina lo que un borrado interrumpido dejó a medias. Las que
+  // no se pueden alcanzar (sin `businessId`) siguen marcadas y se declaran.
+  const deletions = await finishPendingDeletions()
+
+  return apiSuccess({
+    cutoff: cutoff.toISOString(),
+    years: RETENTION_YEARS,
+    deletedShifts: deletedCount,
+    deletedEmployees,
+    deletions: { completed: deletions.completed.length, pending: deletions.pending.length },
+  })
 }
