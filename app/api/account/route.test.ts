@@ -306,6 +306,46 @@ describe('DELETE /api/account', () => {
     expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
   })
 
+  it('en el camino huérfano no sigue un businessId que es de otra cuenta', async () => {
+    // Sin negocio propio, la ruta cae en `users.businessId`. Ese identificador
+    // puede apuntar al negocio de otra persona: sin comprobar de quién es, el
+    // borrado se llevaría datos ajenos.
+    mocks.businessFindOne
+      .mockReturnValueOnce({ lean: async () => null })
+      .mockReturnValueOnce({
+        lean: async () => ({ _id: new ObjectId(OTHER_BUSINESS_ID), ownerId: INTRUDER }),
+      })
+    mocks.usersFindOne.mockResolvedValue({ businessId: OTHER_BUSINESS_ID })
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    let status = 0
+    let messages = ''
+    try {
+      const response = await DELETE(deleteRequest({}))
+      status = response.status
+      messages = warned.mock.calls.map((call) => String(call[0])).join('\n')
+    } finally {
+      warned.mockRestore()
+    }
+
+    // La cuenta se cierra (marca) pero la supresión queda pendiente de
+    // revisión: ni ceros ni datos ajenos.
+    expect(status).toBe(409)
+    // La marca sí se escribe: el acceso queda cortado igual.
+    expect(mocks.usersUpdateOne).toHaveBeenCalled()
+    expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.lockDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.shiftDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.accountsDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.sessionsDeleteMany).not.toHaveBeenCalled()
+    // El aviso deja los dos identificadores.
+    expect(messages).toContain(OWNER)
+    expect(messages).toContain(OTHER_BUSINESS_ID)
+  })
+
   it('dos llamadas seguidas no revientan: la segunda no vuelve a borrar ni contesta ceros', async () => {
     // Doble clic: la primera borra el negocio y la cuenta; la segunda encuentra
     // una cuenta sin negocio ni `businessId` anotado y no puede saber si queda

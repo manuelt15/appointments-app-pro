@@ -8,7 +8,7 @@ import { Business } from '@/lib/mongodb/models/Business'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { userBusinessId } from '@/lib/account/user-record'
-import { markDeletionStarted, purgeAccountRecords } from '@/lib/account/deletion'
+import { markDeletionStarted, purgeAccountRecords, businessClaim } from '@/lib/account/deletion'
 import { matchesBusinessName } from '@/lib/account/confirmation'
 
 interface OwnerBusiness {
@@ -130,6 +130,18 @@ export async function DELETE(request: NextRequest) {
     // siguen en la base sin nada que los relacione. Un 200 con ceros sería una
     // mentira sobre datos personales, así que se declara pendiente de revisión.
     // La marca ya está escrita: el acceso está cortado igual.
+    return apiError('Account deletion is pending review', 409, { reason: 'deletion-pending' })
+  }
+
+  // En este camino el identificador sale de `users.businessId`, una copia que
+  // puede apuntar al negocio de otra cuenta. Antes de borrar nada con él se
+  // comprueba de quién es: si no consta como del dueño, no se toca ni una fila
+  // y la cuenta queda marcada, pendiente de revisión.
+  const claim = business ? { status: 'owned' as const } : await businessClaim(userId, businessId)
+  if (claim.status === 'foreign') {
+    console.warn(
+      `[account-deletion] ${userId}: no se toca el negocio ${businessId}, que es de la cuenta ${claim.ownerId}; la cuenta sigue marcada, pendiente de revisión`,
+    )
     return apiError('Account deletion is pending review', 409, { reason: 'deletion-pending' })
   }
 

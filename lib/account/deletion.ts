@@ -28,6 +28,36 @@ export type DeletionCounts = {
   apiKeys: number
 }
 
+/**
+ * De quién es el negocio al que apunta un `businessId`.
+ */
+export type BusinessClaim =
+  /** La ficha ya no existe: es la huérfana legítima (se borró a mano o a medias). */
+  | { status: 'missing' }
+  /** Existe y su `ownerId` es el de la cuenta. */
+  | { status: 'owned' }
+  /** Existe y es de otra cuenta: no se toca ni una fila. */
+  | { status: 'foreign'; ownerId: string }
+
+/**
+ * Comprueba de quién es un negocio antes de borrar nada con su identificador.
+ *
+ * `users.businessId` es una copia denormalizada y puede estar mal o apuntar al
+ * negocio de otra persona: seguirla a ciegas borraría empleados, turnos, claves
+ * y candados ajenos. Solo se limpia un negocio que consta como del dueño; que
+ * la ficha no exista es la huérfana legítima, cuyos datos sí son de la cuenta.
+ */
+export async function businessClaim(userId: string, businessId: string): Promise<BusinessClaim> {
+  if (!ObjectId.isValid(businessId)) return { status: 'missing' }
+  // El identificador va como cadena: Mongoose lo convierte con su propia copia
+  // de bson, que no es la del driver (pasarle un `ObjectId` del driver revienta
+  // con «Unsupported BSON version»).
+  const business = await Business.findOne({ _id: businessId }).lean<{ ownerId?: string }>()
+  if (!business) return { status: 'missing' }
+  if (business.ownerId !== userId) return { status: 'foreign', ownerId: String(business.ownerId) }
+  return { status: 'owned' }
+}
+
 /** Lo que la limpieza necesita de una fila de `users` (escrita por el adaptador). */
 interface UserRow {
   _id: ObjectId | string
@@ -161,6 +191,19 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
       pending.push(userId)
       console.warn(
         `[account-deletion] ${userId}: supresión pendiente de revisión, sin businessId que seguir`,
+      )
+      continue
+    }
+
+    // El negocio resuelto por dueño es suyo por construcción. El que sale de
+    // `users.businessId` es una copia: puede apuntar al negocio de otra cuenta
+    // (o a una ficha que no es de nadie) y borrar sus datos sería destruir el
+    // negocio de un tercero. Se comprueba antes de tocar nada.
+    const claim = business ? { status: 'owned' as const } : await businessClaim(userId, businessId)
+    if (claim.status === 'foreign') {
+      pending.push(userId)
+      console.warn(
+        `[account-deletion] ${userId}: no se toca el negocio ${businessId}, que es de la cuenta ${claim.ownerId}; la cuenta sigue marcada, pendiente de revisión`,
       )
       continue
     }

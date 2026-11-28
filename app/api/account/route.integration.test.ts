@@ -328,6 +328,54 @@ suite('app/api/account contra Mongo', () => {
     expect(await Business.findById(theirs._id).lean()).not.toBeNull()
   })
 
+  it('un businessId que apunta al negocio de otra cuenta no borra nada de ese negocio', async () => {
+    // El negocio propio ya no está y `users.businessId` apunta al de otra
+    // persona (copia mal escrita o manipulada). Seguir ese identificador sin
+    // mirar de quién es el negocio borraría empleados, turnos, claves y
+    // candados ajenos: el fallo más caro que puede cometer la limpieza.
+    const { mine, theirs } = await seed()
+    await signIn(OWNER_ID)
+    const theirId = theirs._id.toString()
+    await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
+    await db.collection('users').updateOne(
+      { _id: new ObjectId(OWNER_ID) },
+      { $set: { businessId: theirId } },
+    )
+
+    let status = 0
+    let messages = ''
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const response = await removeAccount(deleteRequest(''))
+      status = response.status
+      messages = warned.mock.calls.map((call) => String(call[0])).join('\n')
+    } finally {
+      warned.mockRestore()
+    }
+
+    // Ni 200 ni ceros: la cuenta se cierra (marca) y la supresión queda
+    // pendiente de revisión, porque no se puede tocar lo que no es suyo.
+    expect(status).toBe(409)
+    expect(await db.collection('users').findOne({ _id: new ObjectId(OWNER_ID) })).not.toBeNull()
+
+    // Del negocio ajeno no se ha tocado ni una fila.
+    expect(await Business.findById(theirs._id).lean()).not.toBeNull()
+    expect(await Employee.countDocuments({ businessId: theirId })).toBe(2)
+    expect(await Shift.countDocuments({ businessId: theirId })).toBe(1)
+    expect(await ApiKey.countDocuments({ businessId: theirId })).toBe(1)
+    expect(await SchedulingLock.countDocuments({ key: new RegExp(`^${theirId}:`) })).toBe(1)
+
+    // La cuenta queda marcada: cerrada y sin acceso, pendiente de revisión.
+    const row = await db.collection<{ deletionStartedAt?: Date }>('users').findOne({
+      _id: new ObjectId(OWNER_ID),
+    })
+    expect(row?.deletionStartedAt).toBeInstanceOf(Date)
+
+    // El aviso dice de quién es el negocio: la cuenta y el negocio ajeno.
+    expect(messages).toContain(OWNER_ID)
+    expect(messages).toContain(theirId)
+  })
+
   it('sin businessId no responde 200: la cuenta queda marcada y la supresión, pendiente de revisión', async () => {
     // Cuenta anterior a `users.businessId`, con el negocio ya fuera: no hay
     // identificador que seguir, así que sus datos no se pueden alcanzar. Un 200
@@ -530,6 +578,46 @@ suite('app/api/account contra Mongo', () => {
       expect(await Business.findById(theirs._id).lean()).not.toBeNull()
       expect(await Employee.countDocuments({ businessId: theirs._id.toString() })).toBe(2)
       expect(await db.collection('users').countDocuments({ _id: new ObjectId(OTHER_ID) })).toBe(1)
+    })
+
+    it('no toca un negocio ajeno: la cuenta sigue marcada, se avisa y no se toca nada', async () => {
+      // `users.businessId` apunta al negocio de otra persona y el propio ya no
+      // está. La limpieza no puede seguir ese identificador a ciegas.
+      const { mine, theirs } = await seed()
+      const theirId = theirs._id.toString()
+      await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
+      await db.collection('users').updateOne(
+        { _id: new ObjectId(OWNER_ID) },
+        { $set: { businessId: theirId, deletionStartedAt: new Date() } },
+      )
+
+      let messages = ''
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      let run: { completed: string[]; pending: string[] }
+      try {
+        run = await finishPendingDeletions()
+        messages = warned.mock.calls.map((call) => String(call[0])).join('\n')
+      } finally {
+        warned.mockRestore()
+      }
+
+      expect(run.completed).toEqual([])
+      expect(run.pending).toEqual([OWNER_ID])
+
+      // Nada del negocio ajeno se ha tocado.
+      expect(await Business.findById(theirs._id).lean()).not.toBeNull()
+      expect(await Employee.countDocuments({ businessId: theirId })).toBe(2)
+      expect(await Shift.countDocuments({ businessId: theirId })).toBe(1)
+      expect(await ApiKey.countDocuments({ businessId: theirId })).toBe(1)
+      expect(await SchedulingLock.countDocuments({ key: new RegExp(`^${theirId}:`) })).toBe(1)
+
+      // La cuenta sigue marcada: cerrada, sin acceso, pendiente de revisión.
+      const row = await db.collection<{ deletionStartedAt?: Date }>('users').findOne({
+        _id: new ObjectId(OWNER_ID),
+      })
+      expect(row?.deletionStartedAt).toBeInstanceOf(Date)
+      expect(messages).toContain(OWNER_ID)
+      expect(messages).toContain(theirId)
     })
 
     it('es idempotente: la segunda pasada no encuentra nada que cerrar', async () => {
