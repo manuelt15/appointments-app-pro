@@ -322,6 +322,7 @@ export const en: typeof es = {
   'calendar.viewMonth': 'Month',
   'calendar.viewWeek': 'Week',
   'calendar.emailSchedule': 'Email this week\'s schedule to each employee',
+  'calendar.emailNeedsProvider': 'There is no email provider yet. Until you set one up, nothing is sent.',
   'calendar.downloadPdf': 'Download this week as PDF',
   'calendar.loading': 'Putting your week together',
   'calendar.loadError': 'The schedule could not be loaded.',

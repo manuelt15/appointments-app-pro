@@ -15,6 +15,8 @@ import WeekMatrix, { type MatrixShift } from './WeekMatrix'
 import WeekPicker from './WeekPicker'
 import { Button } from '@/components/ui/button'
 import { LoadingState } from '@/components/ui/loading-state'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { TooltipHint } from '@/components/ui/tooltip-hint'
 import { readableForeground } from '@/lib/design/readable-foreground'
 import { calendarDateToIso, getCalendarLoadRange, toCalendarDate } from '@/lib/datetime/timezone'
 import { useLocale } from '@/lib/i18n/client'
@@ -290,28 +292,36 @@ export default function ShiftCalendar({ timeZone }: Props) {
               </button>
             ))}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={emailSchedule}
-            disabled={sending}
-            aria-label={t('calendar.emailSchedule')}
-            title={t('calendar.emailSchedule')}
-          >
-            <Mail />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={downloadPdf}
-            disabled={downloading}
-            aria-label={t('calendar.downloadPdf')}
-            title={t('calendar.downloadPdf')}
-          >
-            <FileDown />
-          </Button>
+          <TooltipProvider>
+            <TooltipHint
+              label={t('calendar.emailSchedule')}
+              hint={t('calendar.emailNeedsProvider')}
+              disabled={sending}
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={emailSchedule}
+                disabled={sending}
+                aria-label={t('calendar.emailSchedule')}
+              >
+                <Mail />
+              </Button>
+            </TooltipHint>
+            <TooltipHint label={t('calendar.downloadPdf')} disabled={downloading}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={downloadPdf}
+                disabled={downloading}
+                aria-label={t('calendar.downloadPdf')}
+              >
+                <FileDown />
+              </Button>
+            </TooltipHint>
+          </TooltipProvider>
         </div>
       </div>
 

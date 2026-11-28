@@ -320,6 +320,7 @@ export const es = {
   'calendar.viewMonth': 'Mes',
   'calendar.viewWeek': 'Semana',
   'calendar.emailSchedule': 'Enviar por correo el horario de esta semana a cada empleado',
+  'calendar.emailNeedsProvider': 'Todavía no hay proveedor de correo. Hasta que lo configures, no se envía nada.',
   'calendar.downloadPdf': 'Descargar esta semana en PDF',
   'calendar.loading': 'Montando tu semana',
   'calendar.loadError': 'No se ha podido cargar el horario.',
