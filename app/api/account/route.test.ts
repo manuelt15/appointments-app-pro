@@ -1,0 +1,229 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+import { ObjectId, type Filter } from 'mongodb'
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  businessFindOne: vi.fn(),
+  businessDeleteOne: vi.fn(),
+  employeeFind: vi.fn(),
+  employeeDeleteMany: vi.fn(),
+  employeeCount: vi.fn(),
+  shiftDeleteMany: vi.fn(),
+  shiftCount: vi.fn(),
+  apiKeyDeleteMany: vi.fn(),
+  lockDeleteMany: vi.fn(),
+  usersDeleteOne: vi.fn(),
+  accountsDeleteMany: vi.fn(),
+  sessionsDeleteMany: vi.fn(),
+}))
+
+vi.mock('@/auth', () => ({ auth: mocks.auth }))
+vi.mock('@/lib/mongodb/client', () => ({
+  connectDB: vi.fn(async () => undefined),
+  clientPromise: Promise.resolve({
+    db: () => ({
+      collection: (name: string) => {
+        if (name === 'users') return { deleteOne: mocks.usersDeleteOne }
+        if (name === 'accounts') return { deleteMany: mocks.accountsDeleteMany }
+        if (name === 'sessions') return { deleteMany: mocks.sessionsDeleteMany }
+        throw new Error(`Colección inesperada: ${name}`)
+      },
+    }),
+  }),
+}))
+vi.mock('@/lib/mongodb/models/Business', () => ({
+  Business: { findOne: mocks.businessFindOne, deleteOne: mocks.businessDeleteOne },
+}))
+vi.mock('@/lib/mongodb/models/Employee', () => ({
+  Employee: { find: mocks.employeeFind, deleteMany: mocks.employeeDeleteMany, countDocuments: mocks.employeeCount },
+}))
+vi.mock('@/lib/mongodb/models/Shift', () => ({
+  Shift: { deleteMany: mocks.shiftDeleteMany, countDocuments: mocks.shiftCount },
+}))
+vi.mock('@/lib/mongodb/models/ApiKey', () => ({ ApiKey: { deleteMany: mocks.apiKeyDeleteMany } }))
+vi.mock('@/lib/mongodb/models/SchedulingLock', () => ({ SchedulingLock: { deleteMany: mocks.lockDeleteMany } }))
+
+import { DELETE, GET } from './route'
+
+const OWNER = new ObjectId().toHexString()
+const INTRUDER = new ObjectId().toHexString()
+const BUSINESS_ID = new ObjectId()
+const OTHER_BUSINESS_ID = new ObjectId().toHexString()
+const BUSINESS_NAME = 'Bar Pepe'
+
+function storedBusiness(overrides: Record<string, unknown> = {}) {
+  return { _id: BUSINESS_ID, ownerId: OWNER, name: BUSINESS_NAME, ...overrides }
+}
+
+function findOneReturns(value: unknown) {
+  mocks.businessFindOne.mockReturnValue({ lean: async () => value })
+}
+
+function deleteRequest(body: unknown = { confirmName: BUSINESS_NAME }) {
+  return new NextRequest('http://localhost/api/account', {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.auth.mockResolvedValue({ user: { id: OWNER } })
+  findOneReturns(storedBusiness())
+  for (const remove of [
+    mocks.businessDeleteOne,
+    mocks.employeeDeleteMany,
+    mocks.shiftDeleteMany,
+    mocks.apiKeyDeleteMany,
+    mocks.lockDeleteMany,
+    mocks.usersDeleteOne,
+    mocks.accountsDeleteMany,
+    mocks.sessionsDeleteMany,
+  ]) {
+    remove.mockResolvedValue({ deletedCount: 1 })
+  }
+})
+
+describe('DELETE /api/account', () => {
+  it('responde 401 sin sesión y no borra nada', async () => {
+    mocks.auth.mockResolvedValue(null)
+
+    const response = await DELETE(deleteRequest())
+
+    expect(response.status).toBe(401)
+    expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.shiftDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+  })
+
+  it('responde 403 a quien no es el dueño del negocio, sin decir si existe', async () => {
+    // La búsqueda devuelve un negocio de otra persona: la guarda de propiedad
+    // tiene que cortar antes de tocar nada.
+    mocks.auth.mockResolvedValue({ user: { id: INTRUDER } })
+    findOneReturns(storedBusiness({ ownerId: OWNER }))
+
+    const response = await DELETE(deleteRequest())
+
+    expect(response.status).toBe(403)
+    const body = await response.json()
+    expect(body.error).not.toMatch(/Bar Pepe/)
+    expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.lockDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.shiftDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+  })
+
+  it('responde 400 con el nombre equivocado y no borra nada', async () => {
+    const response = await DELETE(deleteRequest({ confirmName: 'Bar' }))
+
+    expect(response.status).toBe(400)
+    expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.shiftDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+  })
+
+  it('responde 400 cuando el cuerpo no trae nombre', async () => {
+    const response = await DELETE(deleteRequest({}))
+
+    expect(response.status).toBe(400)
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+  })
+
+  it('responde 404 si el negocio ya no existe', async () => {
+    findOneReturns(null)
+
+    const response = await DELETE(deleteRequest())
+
+    expect(response.status).toBe(404)
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+  })
+
+  it('borra solo lo del negocio del dueño, en orden, y devuelve los conteos', async () => {
+    mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 4 })
+    mocks.shiftDeleteMany.mockResolvedValue({ deletedCount: 27 })
+    mocks.apiKeyDeleteMany.mockResolvedValue({ deletedCount: 2 })
+
+    // Acepta espacios alrededor del nombre, nada más.
+    const response = await DELETE(deleteRequest({ confirmName: `  ${BUSINESS_NAME}  ` }))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 4, shifts: 27, apiKeys: 2 },
+    })
+
+    expect(mocks.apiKeyDeleteMany).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
+    expect(mocks.lockDeleteMany).toHaveBeenCalledTimes(1)
+    expect(mocks.shiftDeleteMany).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
+    expect(mocks.employeeDeleteMany).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
+    expect(mocks.businessDeleteOne).toHaveBeenCalledWith({ _id: BUSINESS_ID, ownerId: OWNER })
+
+    // Nunca se toca el otro negocio.
+    for (const call of [
+      mocks.apiKeyDeleteMany.mock.calls[0][0] as Filter<unknown>,
+      mocks.shiftDeleteMany.mock.calls[0][0] as Filter<unknown>,
+      mocks.employeeDeleteMany.mock.calls[0][0] as Filter<unknown>,
+    ]) {
+      expect(call).not.toMatchObject({ businessId: OTHER_BUSINESS_ID })
+    }
+
+    const order = [
+      mocks.apiKeyDeleteMany,
+      mocks.lockDeleteMany,
+      mocks.shiftDeleteMany,
+      mocks.employeeDeleteMany,
+      mocks.businessDeleteOne,
+      mocks.usersDeleteOne,
+    ].map((remove) => remove.mock.invocationCallOrder[0])
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+  })
+
+  it('borra el usuario de NextAuth con sus accounts y sus sessions, en último lugar', async () => {
+    await DELETE(deleteRequest())
+
+    const userId = new ObjectId(OWNER)
+    expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId })
+    expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: userId })
+    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.businessDeleteOne.mock.invocationCallOrder[0],
+    )
+  })
+})
+
+describe('GET /api/account', () => {
+  it('responde 401 sin sesión', async () => {
+    mocks.auth.mockResolvedValue(null)
+
+    expect((await GET()).status).toBe(401)
+  })
+
+  it('devuelve el nombre y los números reales del negocio del dueño', async () => {
+    mocks.employeeCount.mockResolvedValue(4)
+    mocks.shiftCount.mockResolvedValue(27)
+
+    const response = await GET()
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { name: BUSINESS_NAME, employees: 4, shifts: 27 },
+    })
+    expect(mocks.employeeCount).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
+    expect(mocks.shiftCount).toHaveBeenCalledWith({ businessId: BUSINESS_ID.toString() })
+  })
+
+  it('responde 404 si el negocio ya no existe', async () => {
+    findOneReturns(null)
+
+    expect((await GET()).status).toBe(404)
+  })
+})
