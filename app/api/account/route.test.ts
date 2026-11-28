@@ -565,4 +565,35 @@ describe('GET /api/account', () => {
     expect(mocks.employeeCount).toHaveBeenCalledWith({ businessId: OTHER_BUSINESS_ID })
     expect(mocks.shiftCount).toHaveBeenCalledWith({ businessId: OTHER_BUSINESS_ID })
   })
+
+  it('en la senda huérfana no cuenta el negocio de otra cuenta: ni sus números ni su nombre', async () => {
+    // `users.businessId` es una copia y puede apuntar al negocio de otra
+    // persona. Contar lo que cuelga de ahí sería devolverle a esta cuenta el
+    // tamaño del equipo y la actividad de otra empresa, en la misma pantalla en
+    // la que se va a borrar la cuenta. Si el negocio no consta como suyo, el
+    // diálogo ve ceros y ningún nombre, y de la otra empresa no se dice nada.
+    mocks.businessFindOne
+      .mockReturnValueOnce({ lean: async () => null })
+      .mockReturnValueOnce({
+        lean: async () => ({ _id: new ObjectId(OTHER_BUSINESS_ID), ownerId: INTRUDER }),
+      })
+    mocks.usersFindOne.mockResolvedValue({ businessId: OTHER_BUSINESS_ID })
+    mocks.employeeCount.mockResolvedValue(7)
+    mocks.shiftCount.mockResolvedValue(42)
+
+    const response = await GET()
+    const body = await response.text()
+
+    expect(response.status).toBe(200)
+    expect(JSON.parse(body)).toEqual({
+      success: true,
+      data: { orphan: true, name: null, employees: 0, shifts: 0 },
+    })
+    // No se ha contado nada del negocio ajeno…
+    expect(mocks.employeeCount).not.toHaveBeenCalled()
+    expect(mocks.shiftCount).not.toHaveBeenCalled()
+    // …y la respuesta no lo menciona: ni su identificador ni su nombre.
+    expect(body).not.toContain(OTHER_BUSINESS_ID)
+    expect(body).not.toContain(INTRUDER)
+  })
 })

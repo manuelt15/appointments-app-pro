@@ -50,13 +50,22 @@ export async function GET() {
   // a mano o un borrado anterior murió a mitad) y lo único que queda es cerrar
   // la cuenta. El diálogo necesita saberlo para no pedir un nombre que ya no
   // existe. El caso normal no cambia.
-  //
-  // Los números se cuentan igual en los dos casos: el `DELETE` borra los
-  // empleados y turnos que cuelgan del `businessId`, también cuando el
-  // documento del negocio ya no está, así que decir ceros aquí sería mentir
-  // sobre lo que se lleva por delante.
   const businessId = business ? business._id.toString() : await userBusinessId(session.user.id)
   if (!businessId) return apiSuccess({ orphan: true, name: null, employees: 0, shifts: 0 })
+
+  // En la senda huérfana el identificador sale de `users.businessId`, una copia
+  // que puede apuntar al negocio de otra cuenta. Contar lo que cuelga de ahí
+  // sería devolverle a esta cuenta el número de empleados y turnos de otra
+  // empresa. Solo se cuenta si el negocio consta como del dueño o ya no existe
+  // (la huérfana legítima, cuyos hijos sí se lleva el `DELETE`: decir ceros ahí
+  // sería mentir sobre lo que se destruye); del negocio ajeno no se dice nada,
+  // ni sus números ni su nombre.
+  if (!business) {
+    const claim = await businessClaim(session.user.id, businessId)
+    if (claim.status === 'foreign') {
+      return apiSuccess({ orphan: true, name: null, employees: 0, shifts: 0 })
+    }
+  }
 
   const [employees, shifts] = await Promise.all([
     Employee.countDocuments({ businessId }),

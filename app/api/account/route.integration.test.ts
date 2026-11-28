@@ -758,5 +758,38 @@ suite('app/api/account contra Mongo', () => {
 
       expect((await readAccount()).status).toBe(401)
     })
+
+    it('con un businessId ajeno no devuelve los números del otro negocio', async () => {
+      // El negocio propio ya no está y `users.businessId` apunta al de otra
+      // persona. El diálogo de borrado no puede enseñar el tamaño del equipo ni
+      // la actividad de otra empresa: si el negocio no consta como suyo, ve
+      // ceros y ningún nombre, y la respuesta no menciona al negocio ajeno.
+      const { mine, theirs } = await seed()
+      await signIn(OWNER_ID)
+      const theirId = theirs._id.toString()
+      await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
+      await db.collection('users').updateOne(
+        { _id: new ObjectId(OWNER_ID) },
+        { $set: { businessId: theirId } },
+      )
+      expect(await Employee.countDocuments({ businessId: theirId })).toBe(2)
+      expect(await Shift.countDocuments({ businessId: theirId })).toBe(1)
+
+      const response = await readAccount()
+      const body = await response.text()
+
+      expect(response.status).toBe(200)
+      expect(JSON.parse(body)).toEqual({
+        success: true,
+        data: { orphan: true, name: null, employees: 0, shifts: 0 },
+      })
+      expect(body).not.toContain(theirId)
+      expect(body).not.toContain(theirs.name)
+
+      // Y el negocio ajeno sigue entero: la lectura no ha tocado nada.
+      expect(await Business.findById(theirs._id).lean()).not.toBeNull()
+      expect(await Employee.countDocuments({ businessId: theirId })).toBe(2)
+      expect(await Shift.countDocuments({ businessId: theirId })).toBe(1)
+    })
   })
 })
