@@ -1,0 +1,113 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+import { createHash } from 'node:crypto'
+import mongoose from 'mongoose'
+import type { MongoClient } from 'mongodb'
+
+// Clave de API contra Mongo de verdad: la única forma de comprobar que una clave
+// cuyo negocio ya no existe deja de autenticar.
+//
+//   MONGODB_TEST_URI=mongodb://127.0.0.1:27017/appointments_probe_apikey \
+//     npx vitest run lib/api/auth.integration.test.ts
+const config = vi.hoisted(() => {
+  const uri = process.env.MONGODB_TEST_URI ?? ''
+  const baseName = uri ? new URL(uri).pathname.replace(/^\//, '') : ''
+  if (uri) {
+    // Base de datos propia de esta suite: las de integración corren en paralelo y
+    // más de una borra la suya entera.
+    const own = new URL(uri)
+    own.pathname = `/${baseName}-apikey`
+    process.env.MONGODB_URI = own.toString()
+  }
+  return { throwaway: Boolean(uri) && /(probe|test)/i.test(baseName) }
+})
+
+// El camino de la clave no pasa por la sesión.
+vi.mock('@/auth', () => ({ auth: vi.fn(async () => null) }))
+
+import { Business } from '@/lib/mongodb/models/Business'
+import { ApiKey } from '@/lib/mongodb/models/ApiKey'
+
+type ResolveRoute = (request: NextRequest) => Promise<unknown>
+
+const suite = config.throwaway ? describe : describe.skip
+
+const RAW_KEY = 'sk_probe_clave_de_prueba'
+
+function request() {
+  return new NextRequest('http://localhost/api/shifts', {
+    method: 'GET',
+    headers: { 'x-api-key': RAW_KEY },
+  })
+}
+
+suite('resolveAuth con API key contra Mongo', () => {
+  let client: MongoClient
+  let resolveAuthRoute: ResolveRoute
+
+  beforeAll(async () => {
+    // Se carga aquí y no arriba: `lib/api/auth` lee MONGODB_URI al importarse y
+    // sin base de prueba la suite tiene que saltarse, no reventar.
+    resolveAuthRoute = (await import('./auth')).resolveAuth as unknown as ResolveRoute
+    const { connectDB, clientPromise } = await import('@/lib/mongodb/client')
+    await connectDB()
+    client = await clientPromise
+    await client.db().dropDatabase()
+    await Promise.all([Business.init(), ApiKey.init()])
+  })
+
+  beforeEach(async () => {
+    await client.db().dropDatabase()
+  })
+
+  afterAll(async () => {
+    await client.db().dropDatabase()
+    await mongoose.disconnect()
+    await client.close()
+  })
+
+  async function seedBusinessWithKey() {
+    const business = await Business.create({
+      ownerId: '65a1b2c3d4e5f6071829ab01',
+      name: 'Bar Pepe',
+      slug: 'bar-pepe',
+      timezone: 'Europe/Madrid',
+    })
+    await ApiKey.create({
+      businessId: business._id.toString(),
+      name: 'Agente de Ana',
+      keyHash: createHash('sha256').update(RAW_KEY).digest('hex'),
+    })
+    return business
+  }
+
+  it('autentica la clave mientras el negocio exista', async () => {
+    const business = await seedBusinessWithKey()
+
+    expect(await resolveAuthRoute(request())).toEqual({
+      businessId: business._id.toString(),
+      authType: 'api_key',
+    })
+  })
+
+  it('deja de autenticar cuando el negocio ya no existe', async () => {
+    const business = await seedBusinessWithKey()
+
+    // El negocio desaparece y la clave se queda huérfana: sin esta comprobación
+    // seguiría dando acceso a datos que ya no están.
+    await Business.deleteOne({ _id: business._id })
+
+    expect(await resolveAuthRoute(request())).toBeNull()
+  })
+
+  it('rechaza una clave que no existe, sin tocar nada', async () => {
+    await seedBusinessWithKey()
+
+    const other = new NextRequest('http://localhost/api/shifts', {
+      method: 'GET',
+      headers: { 'x-api-key': 'sk_probe_otra_clave' },
+    })
+
+    expect(await resolveAuthRoute(other)).toBeNull()
+  })
+})

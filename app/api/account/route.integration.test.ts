@@ -12,16 +12,41 @@ import { ObjectId, type Db, type MongoClient } from 'mongodb'
 const config = vi.hoisted(() => {
   const uri = process.env.MONGODB_TEST_URI ?? ''
   const baseName = uri ? new URL(uri).pathname.replace(/^\//, '') : ''
-  if (uri) process.env.MONGODB_URI = uri
+  if (uri) {
+    // Base de datos propia de esta suite: las de integración corren en paralelo y
+    // más de una borra la suya entera.
+    const own = new URL(uri)
+    own.pathname = `/${baseName}-account`
+    process.env.MONGODB_URI = own.toString()
+    // Solo para firmar la cookie de prueba; no es ningún secreto real.
+    process.env.AUTH_SECRET = 'probe-auth-secret-for-integration-tests'
+  }
   return { throwaway: Boolean(uri) && /(probe|test)/i.test(baseName) }
 })
 
 const OWNER_ID = '65a1b2c3d4e5f6071829ab01'
 const OTHER_ID = '65a1b2c3d4e5f6071829ab02'
 
-vi.mock('@/auth', () => ({
-  auth: vi.fn(async () => ({ user: { id: '65a1b2c3d4e5f6071829ab01' } })),
-}))
+// Cookie que lleva la petición que se está probando.
+const session = vi.hoisted(() => ({ cookie: '' }))
+
+vi.mock('@/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/auth')>()
+  return {
+    ...actual,
+    // `auth()` tal y como lo ve la ruta: resuelve la cookie contra el endpoint de
+    // sesión real de auth.ts. No hay atajo: pasan el callback jwt con su consulta
+    // de existencia y el Mongo de prueba, así que un usuario borrado no autentica.
+    auth: async () => {
+      const response = await actual.handlers.GET(
+        new Request('http://localhost:3000/api/auth/session', {
+          headers: { cookie: session.cookie },
+        }) as never,
+      )
+      return (await response.json()) ?? null
+    },
+  }
+})
 
 import { Business } from '@/lib/mongodb/models/Business'
 import { Employee } from '@/lib/mongodb/models/Employee'
@@ -42,21 +67,18 @@ interface Seeded {
   theirs: { _id: ObjectId; name: string }
 }
 
-async function seed(): Promise<Seeded> {
-  await db.collection('users').insertMany([
-    { _id: new ObjectId(OWNER_ID), name: 'Ana', email: 'ana@example.com', password: 'hash' },
-    { _id: new ObjectId(OTHER_ID), name: 'Luis', email: 'luis@example.com' },
-  ])
-  await db.collection('accounts').insertMany([
-    { userId: new ObjectId(OWNER_ID), provider: 'google', providerAccountId: 'google-ana' },
-    { userId: new ObjectId(OTHER_ID), provider: 'google', providerAccountId: 'google-luis' },
-  ])
-  const expires = new Date(Date.now() + 60_000)
-  await db.collection('sessions').insertMany([
-    { userId: new ObjectId(OWNER_ID), sessionToken: 'session-ana', expires },
-    { userId: new ObjectId(OTHER_ID), sessionToken: 'session-luis', expires },
-  ])
+/** Firma una cookie de sesión para esa cuenta, como la que tendría el navegador. */
+async function signIn(userId: string) {
+  const { encode } = await import('next-auth/jwt')
+  const token = await encode({
+    token: { id: userId, name: 'Ana', email: 'ana@example.com' },
+    secret: process.env.AUTH_SECRET!,
+    salt: 'authjs.session-token',
+  })
+  session.cookie = `authjs.session-token=${token}`
+}
 
+async function seed(): Promise<Seeded> {
   const mine = await Business.create({
     ownerId: OWNER_ID,
     name: 'Bar Pepe',
@@ -69,6 +91,32 @@ async function seed(): Promise<Seeded> {
     slug: 'floristeria-sol',
     timezone: 'Europe/Madrid',
   })
+
+  // Las cuentas guardan su negocio, como hace POST /api/business al crearlo.
+  await db.collection('users').insertMany([
+    {
+      _id: new ObjectId(OWNER_ID),
+      name: 'Ana',
+      email: 'ana@example.com',
+      password: 'hash',
+      businessId: mine._id.toString(),
+    },
+    {
+      _id: new ObjectId(OTHER_ID),
+      name: 'Luis',
+      email: 'luis@example.com',
+      businessId: theirs._id.toString(),
+    },
+  ])
+  await db.collection('accounts').insertMany([
+    { userId: new ObjectId(OWNER_ID), provider: 'google', providerAccountId: 'google-ana' },
+    { userId: new ObjectId(OTHER_ID), provider: 'google', providerAccountId: 'google-luis' },
+  ])
+  const expires = new Date(Date.now() + 60_000)
+  await db.collection('sessions').insertMany([
+    { userId: new ObjectId(OWNER_ID), sessionToken: 'session-ana', expires },
+    { userId: new ObjectId(OTHER_ID), sessionToken: 'session-luis', expires },
+  ])
 
   await Employee.create([
     { businessId: mine._id.toString(), fullName: 'Marta', color: '#6366f1' },
@@ -126,6 +174,7 @@ suite('DELETE /api/account contra Mongo', () => {
   })
 
   beforeEach(async () => {
+    session.cookie = ''
     await db.dropDatabase()
   })
 
@@ -135,8 +184,35 @@ suite('DELETE /api/account contra Mongo', () => {
     await client.close()
   })
 
+  it('sin sesión responde 401 y no borra nada', async () => {
+    await seed()
+
+    const response = await removeAccount(deleteRequest('Bar Pepe'))
+
+    expect(response.status).toBe(401)
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(1)
+    expect(await Business.countDocuments({ ownerId: OWNER_ID })).toBe(1)
+  })
+
+  it('el token de una cuenta borrada ya no autentica: responde 401', async () => {
+    const { mine } = await seed()
+    await signIn(OWNER_ID)
+
+    // La cuenta desaparece por fuera mientras el navegador conserva su token
+    // firmado y sin caducar.
+    await db.collection('users').deleteOne({ _id: new ObjectId(OWNER_ID) })
+
+    const response = await removeAccount(deleteRequest(mine.name))
+
+    expect(response.status).toBe(401)
+    // Y no se lleva por delante el negocio: sin cuenta no hay nadie autorizado.
+    expect(await Business.findById(mine._id).lean()).not.toBeNull()
+    expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(2)
+  })
+
   it('con el nombre equivocado responde 400 y no borra nada', async () => {
     const { mine } = await seed()
+    await signIn(OWNER_ID)
 
     const response = await removeAccount(deleteRequest('Floristería Sol'))
 
@@ -149,6 +225,7 @@ suite('DELETE /api/account contra Mongo', () => {
 
   it('borra el negocio entero y deja intacto el otro, con sus conteos', async () => {
     const { mine, theirs } = await seed()
+    await signIn(OWNER_ID)
     const myId = mine._id.toString()
     const theirId = theirs._id.toString()
 
@@ -182,33 +259,41 @@ suite('DELETE /api/account contra Mongo', () => {
     expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OTHER_ID) })).toBe(1)
   })
 
-  it('con el negocio borrado a mano termina de borrar la cuenta huérfana, sin pedir el nombre', async () => {
+  it('sin negocio pero con datos colgando lo deja todo a cero y borra la cuenta', async () => {
     const { mine, theirs } = await seed()
+    await signIn(OWNER_ID)
     // El negocio desaparece por fuera, o un intento anterior murió justo aquí:
-    // quedan la cuenta de acceso y la sesión, y ya no hay nombre que confirmar.
+    // quedan empleados, turnos, candado y clave apuntando a su identificador.
+    // La copia en users.businessId es lo único que permite alcanzarlos.
     await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
+    expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(2)
+    expect(await ApiKey.countDocuments({ businessId: mine._id.toString() })).toBe(1)
 
     const response = await removeAccount(deleteRequest(''))
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
       success: true,
-      data: { employees: 0, shifts: 0, apiKeys: 0 },
+      data: { employees: 2, shifts: 3, apiKeys: 1 },
     })
 
+    expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(0)
+    expect(await Shift.countDocuments({ businessId: mine._id.toString() })).toBe(0)
+    expect(await ApiKey.countDocuments({ businessId: mine._id.toString() })).toBe(0)
+    expect(await SchedulingLock.countDocuments({ key: `${mine._id.toString()}:marta` })).toBe(0)
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
     expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
     expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
 
     // La otra persona no se toca.
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OTHER_ID) })).toBe(1)
-    expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OTHER_ID) })).toBe(1)
-    expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OTHER_ID) })).toBe(1)
+    expect(await Employee.countDocuments({ businessId: theirs._id.toString() })).toBe(2)
     expect(await Business.findById(theirs._id).lean()).not.toBeNull()
   })
 
-  it('dos llamadas seguidas no revientan y la segunda responde con ceros', async () => {
+  it('repetir la llamada no revive nada: la cuenta ya no existe y responde 401', async () => {
     const { mine, theirs } = await seed()
+    await signIn(OWNER_ID)
 
     const first = await removeAccount(deleteRequest(mine.name))
     const second = await removeAccount(deleteRequest(mine.name))
@@ -218,15 +303,16 @@ suite('DELETE /api/account contra Mongo', () => {
       success: true,
       data: { employees: 2, shifts: 3, apiKeys: 1 },
     })
-    expect(second.status).toBe(200)
-    expect(await second.json()).toEqual({
-      success: true,
-      data: { employees: 0, shifts: 0, apiKeys: 0 },
-    })
+
+    // La primera llamada dejó la cuenta de acceso sin existencia: el mismo token
+    // ya no autentica, así que un reintento no puede rehacer nada ni dejar una
+    // cuenta viva a medias.
+    expect(second.status).toBe(401)
 
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
     expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
     expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await Business.findById(mine._id).lean()).toBeNull()
 
     expect(await Business.findById(theirs._id).lean()).not.toBeNull()
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OTHER_ID) })).toBe(1)

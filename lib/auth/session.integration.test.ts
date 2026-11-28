@@ -13,7 +13,11 @@ const config = vi.hoisted(() => {
   const uri = process.env.MONGODB_TEST_URI ?? ''
   const baseName = uri ? new URL(uri).pathname.replace(/^\//, '') : ''
   if (uri) {
-    process.env.MONGODB_URI = uri
+    // Base de datos propia de esta suite: las de integración corren en paralelo y
+    // más de una borra la suya entera.
+    const own = new URL(uri)
+    own.pathname = `/${baseName}-auth`
+    process.env.MONGODB_URI = own.toString()
     // Solo para firmar la cookie de prueba; no es ningún secreto real.
     process.env.AUTH_SECRET = 'probe-auth-secret-for-integration-tests'
   }

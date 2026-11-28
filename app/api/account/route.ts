@@ -9,6 +9,7 @@ import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { ApiKey } from '@/lib/mongodb/models/ApiKey'
 import { SchedulingLock } from '@/lib/mongodb/models/SchedulingLock'
+import { accountId, userBusinessId } from '@/lib/account/user-record'
 import { matchesBusinessName } from '@/lib/account/confirmation'
 
 interface OwnerBusiness {
@@ -25,10 +26,9 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-// El adaptador de NextAuth guarda `_id`, `userId` y company como ObjectId.
-function accountId(id: string) {
-  return ObjectId.isValid(id) ? new ObjectId(id) : id
-}
+// El adaptador de NextAuth guarda `_id`, `userId` y company como ObjectId. La
+// conversión vive en lib/account/user-record.ts, junto al resto de lo que sabe
+// de la colección `users`.
 
 async function ownerBusiness(userId: string) {
   await connectDB()
@@ -83,6 +83,8 @@ export async function DELETE(request: NextRequest) {
   // desde ningún sitio, así que se permite la limpieza sin nombre. El nombre
   // sigue siendo obligatorio cuando hay negocio, que es cuando hay algo que
   // confirmar.
+  let businessId: string | null = null
+
   if (business) {
     // Última guarda antes de un borrado irreversible: el negocio tiene que ser de
     // quien lo pide. A quien no lo es no se le dice si el negocio existe.
@@ -98,16 +100,25 @@ export async function DELETE(request: NextRequest) {
       return apiError('confirmName must match the business name exactly', 400)
     }
 
-    const businessId = business._id.toString()
+    businessId = business._id.toString()
+  } else {
+    // El documento del negocio ya no está. La cuenta guarda su identificador
+    // (`users.businessId`, escrito al crear el negocio): sin él, empleados,
+    // turnos, candados y claves se quedaban colgando y las claves seguían
+    // autenticando.
+    businessId = await userBusinessId(userId)
+  }
 
-    // Primero lo que cuelga del negocio, después el negocio y por último la cuenta
-    // de acceso. Todos los filtros llevan `businessId`: ningún documento de otro
-    // negocio entra en el borrado.
+  // Primero lo que cuelga del negocio, después el negocio y por último la cuenta
+  // de acceso.
+  if (businessId) {
+    // Todos los filtros llevan `businessId`: ningún documento de otro negocio
+    // entra en el borrado.
     const apiKeys = await ApiKey.deleteMany({ businessId })
     await SchedulingLock.deleteMany({ key: new RegExp(`^${escapeRegExp(businessId)}:`) })
     const shifts = await Shift.deleteMany({ businessId })
     const employees = await Employee.deleteMany({ businessId })
-    await Business.deleteOne({ _id: business._id, ownerId: userId })
+    if (business) await Business.deleteOne({ _id: business._id, ownerId: userId })
 
     counts.employees = employees.deletedCount
     counts.shifts = shifts.deletedCount

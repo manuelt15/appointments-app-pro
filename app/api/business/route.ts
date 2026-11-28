@@ -5,6 +5,7 @@ import { apiSuccess, apiError } from '@/lib/api/response'
 import { isValidTimeZone } from '@/lib/datetime/timezone'
 import { connectDB } from '@/lib/mongodb/client'
 import { Business } from '@/lib/mongodb/models/Business'
+import { linkUserToBusiness } from '@/lib/account/user-record'
 import { slugify } from '@/lib/utils'
 
 const CreateSchema = z.object({
@@ -34,6 +35,11 @@ export async function POST(request: NextRequest) {
     timezone: parsed.data.timezone,
     slug,
   })
+
+  // La cuenta guarda el identificador del negocio (`users.businessId`, ver
+  // lib/account/user-record.ts): es lo que permite borrar empleados, turnos y
+  // claves aunque el documento del negocio desaparezca antes que la cuenta.
+  await linkUserToBusiness(session.user.id, business._id.toString())
 
   return apiSuccess(business, 201)
 }

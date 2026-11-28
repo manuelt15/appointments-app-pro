@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   apiKeyDeleteMany: vi.fn(),
   lockDeleteMany: vi.fn(),
   usersDeleteOne: vi.fn(),
+  usersFindOne: vi.fn(),
   accountsDeleteMany: vi.fn(),
   sessionsDeleteMany: vi.fn(),
 }))
@@ -24,7 +25,7 @@ vi.mock('@/lib/mongodb/client', () => ({
   clientPromise: Promise.resolve({
     db: () => ({
       collection: (name: string) => {
-        if (name === 'users') return { deleteOne: mocks.usersDeleteOne }
+        if (name === 'users') return { findOne: mocks.usersFindOne, deleteOne: mocks.usersDeleteOne }
         if (name === 'accounts') return { deleteMany: mocks.accountsDeleteMany }
         if (name === 'sessions') return { deleteMany: mocks.sessionsDeleteMany }
         throw new Error(`Colección inesperada: ${name}`)
@@ -72,6 +73,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.auth.mockResolvedValue({ user: { id: OWNER } })
   findOneReturns(storedBusiness())
+  // La cuenta no guarda negocio salvo que el alta lo haya escrito.
+  mocks.usersFindOne.mockResolvedValue(null)
   for (const remove of [
     mocks.businessDeleteOne,
     mocks.employeeDeleteMany,
@@ -137,7 +140,7 @@ describe('DELETE /api/account', () => {
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
   })
 
-  it('con el negocio ya borrado termina la limpieza de la cuenta y responde con ceros', async () => {
+  it('con el negocio borrado a mano termina de borrar la cuenta huérfana, sin pedir el nombre', async () => {
     // El negocio se borró a mano, o un intento anterior se quedó a medias entre
     // el negocio y la cuenta. La sesión sigue viva y no hay nombre que comparar:
     // bloquearlo aquí dejaría una cuenta imposible de borrar desde ningún sitio.
@@ -159,6 +162,34 @@ describe('DELETE /api/account', () => {
     expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId })
     expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId })
     expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: userId })
+  })
+
+  it('sin negocio usa el businessId de la cuenta y borra lo que cuelga de él', async () => {
+    // El negocio ya no está, pero empleados, turnos, candados y claves siguen
+    // apuntando a su identificador: la copia en `users.businessId` es lo único
+    // que permite alcanzarlos.
+    findOneReturns(null)
+    mocks.usersFindOne.mockResolvedValue({ businessId: OTHER_BUSINESS_ID })
+    mocks.apiKeyDeleteMany.mockResolvedValue({ deletedCount: 2 })
+    mocks.shiftDeleteMany.mockResolvedValue({ deletedCount: 9 })
+    mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 3 })
+
+    const response = await DELETE(deleteRequest({}))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 3, shifts: 9, apiKeys: 2 },
+    })
+    expect(mocks.apiKeyDeleteMany).toHaveBeenCalledWith({ businessId: OTHER_BUSINESS_ID })
+    expect(mocks.lockDeleteMany).toHaveBeenCalledWith({
+      key: new RegExp(`^${OTHER_BUSINESS_ID}:`),
+    })
+    expect(mocks.shiftDeleteMany).toHaveBeenCalledWith({ businessId: OTHER_BUSINESS_ID })
+    expect(mocks.employeeDeleteMany).toHaveBeenCalledWith({ businessId: OTHER_BUSINESS_ID })
+    // El negocio no existe: no hay documento que borrar.
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
   })
 
   it('dos llamadas seguidas no revientan: la segunda responde 200 con ceros', async () => {
