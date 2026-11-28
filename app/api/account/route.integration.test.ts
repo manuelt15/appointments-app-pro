@@ -291,6 +291,59 @@ suite('DELETE /api/account contra Mongo', () => {
     expect(await Business.findById(theirs._id).lean()).not.toBeNull()
   })
 
+  it('borra las claves y los candados antes que la cuenta de acceso', async () => {
+    const { mine } = await seed()
+    await signIn(OWNER_ID)
+    const myId = mine._id.toString()
+
+    // Se mira la base justo cuando cae cada vía de acceso: si la cuenta ya no
+    // estuviera, el orden estaría al revés y una muerte a mitad dejaría una
+    // clave viva apuntando a un negocio sin dueño.
+    const usersLeft: number[] = []
+    const originalKeys = ApiKey.deleteMany.bind(ApiKey)
+    const originalLocks = SchedulingLock.deleteMany.bind(SchedulingLock)
+    const keys = vi.spyOn(ApiKey, 'deleteMany').mockImplementation((async (filter: unknown) => {
+      usersLeft.push(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) }))
+      return originalKeys(filter as never)
+    }) as never)
+    const locks = vi.spyOn(SchedulingLock, 'deleteMany').mockImplementation((async (filter: unknown) => {
+      usersLeft.push(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) }))
+      return originalLocks(filter as never)
+    }) as never)
+
+    try {
+      expect((await removeAccount(deleteRequest(mine.name))).status).toBe(200)
+    } finally {
+      keys.mockRestore()
+      locks.mockRestore()
+    }
+
+    expect(usersLeft).toEqual([1, 1])
+    expect(await ApiKey.countDocuments({ businessId: myId })).toBe(0)
+    expect(await SchedulingLock.countDocuments({ key: new RegExp(`^${myId}:`) })).toBe(0)
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+  })
+
+  it('si falla el borrado de las claves no se corta nada: la cuenta sigue viva y el reintento termina', async () => {
+    const { mine } = await seed()
+    await signIn(OWNER_ID)
+
+    const failing = vi.spyOn(ApiKey, 'deleteMany').mockRejectedValueOnce(new Error('proceso muerto'))
+    await expect(removeAccount(deleteRequest(mine.name))).rejects.toThrow('proceso muerto')
+    failing.mockRestore()
+
+    // Nada se ha tocado: la cuenta sigue existiendo, con su sesión, y el
+    // negocio y sus claves están como estaban.
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(1)
+    expect(await Business.findById(mine._id).lean()).not.toBeNull()
+    expect(await ApiKey.countDocuments({ businessId: mine._id.toString() })).toBe(1)
+
+    const retry = await removeAccount(deleteRequest(mine.name))
+    expect(retry.status).toBe(200)
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await ApiKey.countDocuments({ businessId: mine._id.toString() })).toBe(0)
+  })
+
   it('si el proceso muere al limpiar los hijos, no queda una cuenta viva: solo basura sin acceso', async () => {
     const { mine } = await seed()
     await signIn(OWNER_ID)

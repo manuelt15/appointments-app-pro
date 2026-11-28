@@ -244,9 +244,9 @@ describe('DELETE /api/account', () => {
     }
 
     const order = [
-      mocks.usersDeleteOne,
       mocks.apiKeyDeleteMany,
       mocks.lockDeleteMany,
+      mocks.usersDeleteOne,
       mocks.shiftDeleteMany,
       mocks.employeeDeleteMany,
       mocks.businessDeleteOne,
@@ -254,7 +254,7 @@ describe('DELETE /api/account', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b))
   })
 
-  it('corta el acceso antes de tocar nada: la cuenta se borra primero y el negocio el último', async () => {
+  it('las claves y los candados caen antes que la cuenta: son vías de acceso, no datos', async () => {
     await DELETE(deleteRequest())
 
     const userId = new ObjectId(OWNER)
@@ -262,12 +262,19 @@ describe('DELETE /api/account', () => {
     expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId })
     expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: userId })
 
-    // Una petición que ya pasó la autorización no puede seguir entrando mientras
-    // se limpia: la cuenta de acceso cae antes que los datos que dependen de ella.
-    expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.apiKeyDeleteMany.mock.invocationCallOrder[0],
+    // Si el proceso muere justo después de borrar la cuenta, una clave que
+    // siguiera viva abriría la puerta a un negocio que ya no tiene dueño.
+    expect(mocks.apiKeyDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.usersDeleteOne.mock.invocationCallOrder[0],
     )
+    expect(mocks.lockDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.usersDeleteOne.mock.invocationCallOrder[0],
+    )
+    // Y la cuenta sigue cayendo antes que los datos que dependen de ella.
     expect(mocks.usersDeleteOne.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.shiftDeleteMany.mock.invocationCallOrder[0],
+    )
+    expect(mocks.shiftDeleteMany.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.employeeDeleteMany.mock.invocationCallOrder[0],
     )
     expect(mocks.businessDeleteOne.mock.invocationCallOrder[0]).toBeGreaterThan(

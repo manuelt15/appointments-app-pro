@@ -111,26 +111,35 @@ export async function DELETE(request: NextRequest) {
     businessId = await userBusinessId(userId)
   }
 
-  // Primero la cuenta de acceso, después los hijos y el negocio. Con la
+  // Las claves de API y los candados son vías de acceso, no datos: se cierran
+  // antes que la cuenta de acceso. Si el proceso muere justo después de borrar
+  // la cuenta, una clave que siguiera viva abriría la puerta a un negocio que
+  // ya no tiene dueño. Los dos filtros llevan `businessId`: ningún documento de
+  // otro negocio entra en el borrado.
+  let apiKeysDeleted = 0
+
+  if (businessId) {
+    const apiKeys = await ApiKey.deleteMany({ businessId })
+    await SchedulingLock.deleteMany({ key: new RegExp(`^${escapeRegExp(businessId)}:`) })
+    apiKeysDeleted = apiKeys.deletedCount
+  }
+
+  // Después la cuenta de acceso (`accounts`, `sessions` y `users`). Con la
   // comprobación de existencia del callback `jwt` (lib/auth/session-user.ts)
   // esto corta el acceso al instante, así que ninguna petición que aún no haya
   // pasado la autorización entra mientras se limpia. Si el proceso muere a
   // mitad queda basura sin dueño y sin acceso —el fallo barato—, nunca una
-  // cuenta viva sin datos.
+  // cuenta viva sin datos ni una clave viva sin cuenta.
   await deleteAccountRecords(userId)
 
   if (businessId) {
-    // Todos los filtros llevan `businessId`: ningún documento de otro negocio
-    // entra en el borrado.
-    const apiKeys = await ApiKey.deleteMany({ businessId })
-    await SchedulingLock.deleteMany({ key: new RegExp(`^${escapeRegExp(businessId)}:`) })
     const shifts = await Shift.deleteMany({ businessId })
     const employees = await Employee.deleteMany({ businessId })
     if (business) await Business.deleteOne({ _id: business._id, ownerId: userId })
 
     counts.employees = employees.deletedCount
     counts.shifts = shifts.deletedCount
-    counts.apiKeys = apiKeys.deletedCount
+    counts.apiKeys = apiKeysDeleted
   }
 
   // Repetir la llamada con una sesión que aún resuelva deja estos mismos ceros
