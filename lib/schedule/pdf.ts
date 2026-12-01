@@ -21,6 +21,11 @@ function hexToRgb(hex: string) {
   return rgb(((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255)
 }
 
+/** Standard fonts only encode WinAnsi; anything else (emoji, CJK) would make pdf-lib throw. */
+function encodable(text: string) {
+  return text.replace(/[^\x20-\x7E\u00A0-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2026\u20AC]/g, '?')
+}
+
 export async function buildSchedulePdf(
   businessName: string,
   weekStart: Date,
@@ -46,7 +51,7 @@ export async function buildSchedulePdf(
   /** Cabecera de página: negocio, rango de la semana y días. Se repite al paginar. */
   function addPageWithHeader() {
     const page = pdf.addPage([PAGE.width, PAGE.height])
-    page.drawText(businessName, { x: MARGIN, y: PAGE.height - MARGIN, size: 16, font: bold, color: ink })
+    page.drawText(encodable(businessName), { x: MARGIN, y: PAGE.height - MARGIN, size: 16, font: bold, color: ink })
     page.drawText(weekRangeLabel(weekStart, timeZone, locale), {
       x: MARGIN, y: PAGE.height - MARGIN - 18, size: 10, font, color: soft,
     })
@@ -93,7 +98,7 @@ export async function buildSchedulePdf(
       size: 3.5,
       color: hexToRgb(week.employee.color),
     })
-    page.drawText(week.employee.fullName, {
+    page.drawText(encodable(week.employee.fullName), {
       x: MARGIN + 14, y: rowTop - 14, size: 9.5, font: bold, color: ink,
       maxWidth: NAME_COLUMN - 50,
     })
@@ -104,7 +109,7 @@ export async function buildSchedulePdf(
     week.days.forEach((day, index) => {
       const x = MARGIN + NAME_COLUMN + index * dayWidth + 4
       day.entries.slice(0, 3).forEach((entry, entryIndex) => {
-        page.drawText(entry, {
+        page.drawText(encodable(entry), {
           x, y: rowTop - 14 - entryIndex * LINE_HEIGHT, size: 8.5, font, color: ink,
           maxWidth: dayWidth - 8,
         })

@@ -63,6 +63,20 @@ describe('schedule pdf language', () => {
   })
 })
 
+describe('schedule pdf odd characters', () => {
+  it('does not fail when a business or employee name has characters the standard font cannot encode', async () => {
+    const employees = [employee(1)]
+    employees[0].fullName = 'Ana 🎉 山田'
+    const weeks = buildEmployeeWeeks(employees, [vacation], WEEK_START, MADRID, 'es')
+
+    const bytes = await buildSchedulePdf('Bar 🍸 Pepe', WEEK_START, MADRID, weeks, 'es')
+
+    const [first] = await pageTexts(bytes)
+    expect(first).toContain('Bar ?? Pepe')
+    expect(first).toContain('Ana ?? ??')
+  })
+})
+
 describe('schedule pdf pagination', () => {
   it('uses one page when everybody fits', async () => {
     expect(await build(3, 'es')).toHaveLength(1)
