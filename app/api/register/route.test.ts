@@ -7,6 +7,9 @@ import { POST } from './route'
 
 const findOne = vi.fn()
 const insertOne = vi.fn()
+const { domainCanReceiveMail } = vi.hoisted(() => ({ domainCanReceiveMail: vi.fn() }))
+
+vi.mock('@/lib/auth/email-domain', () => ({ domainCanReceiveMail }))
 
 vi.mock('@/lib/mongodb/client', () => ({
   clientPromise: Promise.resolve({ db: () => ({ collection: () => ({ findOne, insertOne }) }) }),
@@ -30,6 +33,8 @@ describe('POST /api/register', () => {
     findOne.mockReset()
     insertOne.mockReset()
     insertOne.mockResolvedValue({ insertedId: 'u-new' })
+    domainCanReceiveMail.mockReset()
+    domainCanReceiveMail.mockResolvedValue(true)
     resetRegisterLimit()
   })
 
@@ -154,6 +159,25 @@ describe('POST /api/register', () => {
       expect(Number(response.headers.get('Retry-After'))).toBeGreaterThan(0)
       expect(findOne).not.toHaveBeenCalled()
       expect(hash).not.toHaveBeenCalled()
+      expect(insertOne).not.toHaveBeenCalled()
+    } finally {
+      hash.mockRestore()
+    }
+  })
+
+  it('rechaza un dominio que no puede recibir correo antes de hashear', async () => {
+    domainCanReceiveMail.mockResolvedValue(false)
+    const hash = vi.spyOn(bcrypt, 'hash')
+    try {
+      const response = await POST(request({ email: 'ana@no-existe-esto-seguro.invalid' }))
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({
+        success: false,
+        error: 'Email domain cannot receive messages',
+      })
+      expect(hash).not.toHaveBeenCalled()
+      expect(findOne).not.toHaveBeenCalled()
       expect(insertOne).not.toHaveBeenCalled()
     } finally {
       hash.mockRestore()

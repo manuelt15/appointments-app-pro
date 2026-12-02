@@ -7,6 +7,7 @@ import { clientPromise } from '@/lib/mongodb/client'
 import { isDuplicateKeyError } from '@/lib/mongodb/indexes'
 import { privacyConsentFields } from '@/lib/legal/privacy'
 import { emailLookup } from '@/lib/auth/email'
+import { domainCanReceiveMail } from '@/lib/auth/email-domain'
 import { checkRegister, recordRegister, registerIp, sleep } from '@/lib/api/register-limit'
 
 const RegisterSchema = z.object({
@@ -41,6 +42,13 @@ export async function POST(request: NextRequest) {
   const client = await clientPromise
   const db = client.db()
   const users = db.collection('users')
+
+  // Antes de hashear y de tocar la base: un dominio que no existe no es de
+  // nadie. La cuenta se crea igual con emailVerified en null, porque verificar
+  // el buzon exige enviar un token y todavia no hay proveedor de correo.
+  if (!(await domainCanReceiveMail(parsed.data.email))) {
+    return apiError('Email domain cannot receive messages', 400)
+  }
 
   // El indice unico compara la cadena exacta, asi que dos formas de escribir la
   // misma direccion pasarian como dos cuentas. Se guarda en minusculas y se busca
