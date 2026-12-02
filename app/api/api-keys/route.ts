@@ -3,11 +3,12 @@ import { z } from 'zod'
 import { randomBytes, createHash } from 'crypto'
 import { resolveAuth } from '@/lib/api/auth'
 import { apiSuccess, apiError } from '@/lib/api/response'
+import { readJson } from '@/lib/api/json'
 import { connectDB } from '@/lib/mongodb/client'
 import { ApiKey } from '@/lib/mongodb/models/ApiKey'
 
 const CreateSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().min(1).max(100, 'Name is too long'),
   expiresAt: z.string().datetime().optional().nullable(),
 })
 
@@ -47,8 +48,9 @@ export async function POST(request: NextRequest) {
   // Delegated keys must not mint credentials that survive their own revocation or expiry.
   if (auth.authType !== 'session') return apiError('A signed-in owner session is required', 403)
 
-  const body = await request.json()
-  const parsed = CreateSchema.safeParse(body)
+  const json = await readJson(request)
+  if (!json.ok) return apiError('Invalid JSON body', 400)
+  const parsed = CreateSchema.safeParse(json.body)
   if (!parsed.success) return apiError('Validation error', 400, parsed.error.flatten())
 
   await connectDB()

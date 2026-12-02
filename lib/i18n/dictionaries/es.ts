@@ -561,6 +561,7 @@ export const es = {
   'shifts.error.stale': 'El turno ha cambiado. Actualiza y vuelve a intentarlo.',
   'shifts.error.busy': 'La planificación está ocupada. Vuelve a intentarlo.',
   'shifts.error.validation': 'Datos no válidos',
+  'shifts.error.invalidBody': 'El cuerpo de la petición no es un JSON válido',
   'shifts.error.emailProvider': 'Todavía no hay ningún proveedor de correo configurado.',
   'shifts.error.delivery': 'No se ha podido entregar',
 }

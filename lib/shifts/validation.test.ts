@@ -85,3 +85,18 @@ describe('shift updates', () => {
     )
   })
 })
+
+describe('shift notes', () => {
+  it('rejects a note beyond the stored maximum', () => {
+    const notes = 'x'.repeat(501)
+
+    expect(CreateShiftSchema.safeParse({ ...validShift, notes }).success).toBe(false)
+    expect(UpdateShiftSchema.safeParse({ notes }).success).toBe(false)
+  })
+
+  it('keeps a note of the maximum length', () => {
+    const notes = 'x'.repeat(500)
+
+    expect(CreateShiftSchema.parse({ ...validShift, notes }).notes).toBe(notes)
+  })
+})

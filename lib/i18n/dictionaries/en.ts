@@ -553,6 +553,7 @@ export const en: typeof es = {
   'shifts.error.stale': 'Shift changed. Refresh and try again.',
   'shifts.error.busy': 'Scheduling is busy. Try again.',
   'shifts.error.validation': 'Validation error',
+  'shifts.error.invalidBody': 'Request body is not valid JSON',
   'shifts.error.emailProvider': 'No email provider is configured yet.',
   'shifts.error.delivery': 'Delivery failed',
 }

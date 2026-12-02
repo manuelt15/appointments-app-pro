@@ -32,7 +32,7 @@ vi.mock('@/lib/mongodb/models/Shift', () => {
   return { Shift: FakeShift }
 })
 
-import { PUT } from './route'
+import { DELETE, GET, PUT } from './route'
 
 const UPPER_ID = '507F1F77BCF86CD799439011'
 const LOWER_ID = UPPER_ID.toLowerCase()
@@ -130,3 +130,58 @@ describe('PUT /api/shifts/[id] con employeeId historico en mayusculas', () => {
     expect(shiftFindOneAndUpdate).not.toHaveBeenCalled()
   })
 })
+
+describe('app/api/shifts/[id] con un id o un cuerpo que no valen', () => {
+  beforeEach(() => {
+    vi.mocked(resolveAuth).mockReset()
+    vi.mocked(resolveAuth).mockResolvedValue({ businessId: 'b1', authType: 'session' })
+    employeeFindOne.mockReset()
+    shiftFindOne.mockReset()
+    shiftFindOneAndUpdate.mockReset()
+  })
+
+  it.each([
+    ['GET', () => GET(getRequest(), malformedContext)],
+    ['PUT', () => PUT(putRequest(), malformedContext)],
+    ['DELETE', () => DELETE(getRequest(), malformedContext)],
+  ])('%s con un id mal formado responde 404 sin consultar', async (_method, call) => {
+    const response = await call()
+
+    expect(response.status).toBe(404)
+    expect(shiftFindOne).not.toHaveBeenCalled()
+    expect(shiftFindOneAndUpdate).not.toHaveBeenCalled()
+    expect(employeeFindOne).not.toHaveBeenCalled()
+  })
+
+  it('PUT con un cuerpo que no es JSON responde 400 sin consultar', async () => {
+    const response = await PUT(
+      new NextRequest(`http://localhost/api/shifts/${SHIFT_ID}`, { method: 'PUT', body: '{' }),
+      context,
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      error: 'El cuerpo de la petición no es un JSON válido',
+    })
+    expect(shiftFindOne).not.toHaveBeenCalled()
+  })
+})
+
+function getRequest() {
+  return new NextRequest(`http://localhost/api/shifts/${SHIFT_ID}`, { method: 'GET' })
+}
+
+function putRequest() {
+  return new NextRequest(`http://localhost/api/shifts/${SHIFT_ID}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      startTime: '2026-09-13T09:00:00.000Z',
+      endTime: '2026-09-13T17:00:00.000Z',
+    }),
+  })
+}
+
+const malformedContext = {
+  params: Promise.resolve({ id: 'no-es-un-objectid' }),
+} as unknown as RouteContext<'/api/shifts/[id]'>

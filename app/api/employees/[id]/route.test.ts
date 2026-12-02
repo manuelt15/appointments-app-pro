@@ -180,4 +180,18 @@ describe('app/api/employees/[id] con el id de la URL en mayusculas', () => {
     expect(shiftDeleteMany).not.toHaveBeenCalled()
     expect(lockMocks.findOneAndUpdate).not.toHaveBeenCalled()
   })
+
+  it('PUT con un cuerpo que no es JSON responde 400 sin consultar', async () => {
+    const response = await PUT(
+      new NextRequest(`http://localhost/api/employees/${UPPER_ID}`, { method: 'PUT', body: '{' }),
+      context(UPPER_ID),
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      error: 'El cuerpo de la petición no es un JSON válido',
+    })
+    expect(employeeFindOneAndUpdate).not.toHaveBeenCalled()
+  })
 })

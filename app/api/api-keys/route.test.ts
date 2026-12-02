@@ -86,6 +86,18 @@ describe('POST /api/api-keys', () => {
     expect(response.status).toBe(400)
     expect(ApiKey.create).not.toHaveBeenCalled()
   })
+
+  it('responde 400 a un cuerpo que no es JSON, sin crear la clave', async () => {
+    vi.mocked(resolveAuth).mockResolvedValue({ businessId: 'b1', userId: 'u1', authType: 'session' })
+
+    const response = await POST(
+      new NextRequest('http://localhost/api/api-keys', { method: 'POST', body: '{' })
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ success: false, error: 'Invalid JSON body' })
+    expect(ApiKey.create).not.toHaveBeenCalled()
+  })
 })
 
 describe('DELETE /api/api-keys?all=1', () => {
