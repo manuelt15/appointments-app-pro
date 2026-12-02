@@ -35,7 +35,7 @@ export default function EmployeeDetail({ employeeId }: { employeeId: string }) {
     async function load() {
       try {
         const [employeeResponse, history] = await Promise.all([
-          fetch(`/api/employees/${employeeId}`, { signal: controller.signal }).then((response) => {
+          fetch(`/api/employees/${encodeURIComponent(employeeId)}`, { signal: controller.signal }).then((response) => {
             if (response.status === 404) throw new Error(translate(locale, 'employees.notFound'))
             if (!response.ok) throw new Error(translate(locale, 'employees.loadOneError'))
             return response.json()
@@ -110,7 +110,7 @@ export default function EmployeeDetail({ employeeId }: { employeeId: string }) {
           <span className="rounded-sm bg-muted px-2 py-0.5 text-xs text-body">{t('employees.inactive')}</span>
         )}
         <Button asChild variant="outline" size="sm" className="ml-auto">
-          <Link href={`/employees/${employee._id}/edit`}><Pencil />{t('employees.edit')}</Link>
+          <Link href={`/employees/${encodeURIComponent(employee._id)}/edit`}><Pencil />{t('employees.edit')}</Link>
         </Button>
       </header>
 

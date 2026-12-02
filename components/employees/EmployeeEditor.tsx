@@ -21,7 +21,7 @@ export default function EmployeeEditor({ employeeId }: { employeeId: string }) {
 
     async function load() {
       try {
-        const response = await fetch(`/api/employees/${employeeId}`, { signal: controller.signal })
+        const response = await fetch(`/api/employees/${encodeURIComponent(employeeId)}`, { signal: controller.signal })
         if (response.status === 404) throw new Error(translate(locale, 'employees.notFound'))
         if (!response.ok) throw new Error(translate(locale, 'employees.loadOneError'))
         const data = await response.json()
@@ -55,7 +55,7 @@ export default function EmployeeEditor({ employeeId }: { employeeId: string }) {
     <div className="flex min-h-full flex-col">
       <header className="flex items-center gap-2 border-b bg-card px-4 py-3 sm:px-6">
         <Button asChild variant="ghost" size="icon" aria-label={t('employees.backToEmployee')}>
-          <Link href={`/employees/${employee._id}`}><ArrowLeft /></Link>
+          <Link href={`/employees/${encodeURIComponent(employee._id)}`}><ArrowLeft /></Link>
         </Button>
         <h1 className="truncate text-xl font-semibold tracking-[-0.02em]">{t('employees.editTitle', { name: employee.fullName })}</h1>
       </header>

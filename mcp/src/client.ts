@@ -14,6 +14,9 @@ async function request<T>(path: string, options: RequestInit = {}) {
   const url = `${config.apiUrl}${path}`
   const res = await fetch(url, {
     ...options,
+    // La clave va en la cabecera: una redirección la reenviaría a otro host, así
+    // que fetch falla en vez de seguirla.
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       'X-API-Key': config.apiKey,

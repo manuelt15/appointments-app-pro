@@ -426,7 +426,7 @@ function EmployeeName({ employee, link }: { employee?: HistoryEmployee; link?: b
 
   if (!link || !employee.isActive) return content
   return (
-    <Link href={`/employees/${employee._id}`} className="rounded-sm outline-none can-hover:hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">
+    <Link href={`/employees/${encodeURIComponent(employee._id)}`} className="rounded-sm outline-none can-hover:hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">
       {content}
     </Link>
   )

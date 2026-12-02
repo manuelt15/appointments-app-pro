@@ -72,7 +72,7 @@ const CHECKS: Check[] = [
   {
     file: 'components/calendar/ShiftCalendar.tsx',
     reason: 'el arrastre hace PUT /api/shifts/[id], el mismo recurso que editará el modal',
-    pattern: /fetch\(`\/api\/shifts\/\$\{event\.id\}`/g,
+    pattern: /fetch\(`\/api\/shifts\/\$\{encodeURIComponent\(event\.id\)\}`/g,
     times: 1,
   },
   {
@@ -148,7 +148,7 @@ const CHECKS: Check[] = [
   {
     file: 'components/calendar/ShiftModal.tsx',
     reason: 'guardar un turno existente hace PUT al mismo recurso que el arrastre (la otra coincidencia de /api/shifts/ es el DELETE)',
-    pattern: /const url = shift \? `\/api\/shifts\/\$\{shift\._id\}` : '\/api\/shifts'/g,
+    pattern: /const url = shift \? `\/api\/shifts\/\$\{encodeURIComponent\(shift\._id\)\}` : '\/api\/shifts'/g,
     times: 1,
   },
   {

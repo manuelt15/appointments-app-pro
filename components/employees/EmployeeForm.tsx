@@ -43,7 +43,7 @@ export default function EmployeeForm({ employee, onSaved }: Props) {
         color,
       }
       const response = await fetch(
-        employee ? `/api/employees/${employee._id}` : '/api/employees',
+        employee ? `/api/employees/${encodeURIComponent(employee._id)}` : '/api/employees',
         {
           method: employee ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -57,7 +57,7 @@ export default function EmployeeForm({ employee, onSaved }: Props) {
 
       toast.success(t(employee ? 'employees.form.updated' : 'employees.form.added'))
       onSaved?.()
-      router.push(employee ? `/employees/${employee._id}` : '/employees')
+      router.push(employee ? `/employees/${encodeURIComponent(employee._id)}` : '/employees')
       router.refresh()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('employees.form.saveError'))
