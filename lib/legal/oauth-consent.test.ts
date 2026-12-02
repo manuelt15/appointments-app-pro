@@ -70,7 +70,9 @@ describe('events.createUser', () => {
     await createUserEvent({ user: { id: userId, email: 'ana@example.com' } })
 
     expect(mocks.updateOne).not.toHaveBeenCalled()
-    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('ana@example.com'))
+    // El correo no sale del registro: solo el id opaco del proveedor.
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(userId))
+    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('ana@example.com'))
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('privacy consent'))
   })
 

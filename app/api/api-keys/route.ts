@@ -12,7 +12,8 @@ const CreateSchema = z.object({
 })
 
 // A key that never expires cannot be contained if it leaks, so expiry is
-// mandatory: 90 days when the client does not ask for one, 365 at most.
+// mandatory: 90 days when the client does not ask for one (the lifetime this
+// app promises), and 365 at most for a client that asks explicitly.
 const DEFAULT_TTL_DAYS = 90
 const MAX_TTL_DAYS = 365
 const DAY_MS = 24 * 60 * 60 * 1000

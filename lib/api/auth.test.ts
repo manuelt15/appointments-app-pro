@@ -31,13 +31,17 @@ const request = (method = 'GET') => new NextRequest('http://localhost/api/shifts
 
 const OWNER_ID = new ObjectId().toHexString()
 
-const storedKey = (lastUsedAt?: Date) => {
+const storedKey = (lastUsedAt?: Date, expiresAt: Date | null = futureExpiry()) => {
   vi.mocked(ApiKey.findOne).mockResolvedValue({
     _id: 'key-1',
     businessId: BUSINESS_ID,
     lastUsedAt,
-    expiresAt: undefined,
+    expiresAt: expiresAt ?? undefined,
   } as never)
+}
+
+function futureExpiry() {
+  return new Date(Date.now() + 24 * 60 * MINUTE_MS)
 }
 
 /** El negocio de la clave, con su dueño. `null` = el negocio ya no está. */
@@ -110,6 +114,15 @@ describe('resolveAuth con API key', () => {
     expect(ApiKey.updateOne).not.toHaveBeenCalled()
   })
 
+  it('rechaza una clave sin fecha de caducidad: no se puede contener si se filtra', async () => {
+    storedKey(undefined, null)
+
+    const context = await resolveAuth(request('POST'))
+
+    expect(context).toBeNull()
+    expect(ApiKey.updateOne).not.toHaveBeenCalled()
+  })
+
   it('rechaza la clave de un negocio que ya no existe, sin escribir lastUsedAt', async () => {
     // Una clave sobrevive a su negocio cuando el borrado se quedó a medias.
     // Sin esta comprobación seguiría autenticando contra datos que no existen.
@@ -141,7 +154,7 @@ describe('resolveAuth con API key', () => {
       _id: 'key-1',
       businessId: 'b1',
       lastUsedAt: undefined,
-      expiresAt: undefined,
+      expiresAt: futureExpiry(),
     } as never)
 
     expect(await resolveAuth(request('GET'))).toBeNull()

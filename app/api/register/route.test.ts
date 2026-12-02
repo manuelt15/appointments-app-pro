@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { PRIVACY_NOTICE_VERSION } from '@/lib/legal/privacy'
+import { recordRegister, resetRegisterLimit } from '@/lib/api/register-limit'
 import { POST } from './route'
 
 const findOne = vi.fn()
@@ -11,9 +12,10 @@ vi.mock('@/lib/mongodb/client', () => ({
   clientPromise: Promise.resolve({ db: () => ({ collection: () => ({ findOne, insertOne }) }) }),
 }))
 
-const request = (overrides: Record<string, unknown> = {}) =>
+const request = (overrides: Record<string, unknown> = {}, ip?: string) =>
   new NextRequest('http://localhost/api/register', {
     method: 'POST',
+    headers: ip ? { 'x-forwarded-for': ip } : undefined,
     body: JSON.stringify({
       name: 'Ana',
       email: 'ana@example.com',
@@ -28,6 +30,7 @@ describe('POST /api/register', () => {
     findOne.mockReset()
     insertOne.mockReset()
     insertOne.mockResolvedValue({ insertedId: 'u-new' })
+    resetRegisterLimit()
   })
 
   it('crea la cuenta cuando el correo es nuevo', async () => {
@@ -137,5 +140,23 @@ describe('POST /api/register', () => {
       })
     }
     expect(insertOne).not.toHaveBeenCalled()
+  })
+
+  it('bloquea una IP que encadena altas sin gastar bcrypt ni tocar la base', async () => {
+    findOne.mockResolvedValue(null)
+    const ip = '203.0.113.9'
+    for (let i = 0; i < 8; i += 1) recordRegister(ip)
+    const hash = vi.spyOn(bcrypt, 'hash')
+    try {
+      const response = await POST(request({}, ip))
+
+      expect(response.status).toBe(429)
+      expect(Number(response.headers.get('Retry-After'))).toBeGreaterThan(0)
+      expect(findOne).not.toHaveBeenCalled()
+      expect(hash).not.toHaveBeenCalled()
+      expect(insertOne).not.toHaveBeenCalled()
+    } finally {
+      hash.mockRestore()
+    }
   })
 })

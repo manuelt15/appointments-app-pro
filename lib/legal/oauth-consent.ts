@@ -81,7 +81,7 @@ export async function createUserEvent({ user }: { user: OAuthUser }): Promise<vo
 
   if (!accepted) {
     console.warn(
-      `[privacy] OAuth sign-up ${user.email ?? user.id} was created without privacy consent: ` +
+      `[privacy] OAuth sign-up ${user.id} was created without privacy consent: ` +
         'the privacy_consent cookie was missing or had expired, so the account has no privacyAcceptedAt.',
     )
     return
@@ -94,6 +94,6 @@ export async function createUserEvent({ user }: { user: OAuthUser }): Promise<vo
     .updateOne({ _id: new ObjectId(user.id) }, { $set: privacyConsentFields() })
 
   if (result.matchedCount === 0) {
-    console.warn(`[privacy] Consent for ${user.email ?? user.id} could not be recorded: user document not found.`)
+    console.warn(`[privacy] Consent for ${user.id} could not be recorded: user document not found.`)
   }
 }

@@ -59,4 +59,32 @@ describe('authorizeWithPassword', () => {
     expect(await authorizeWithPassword({ email: 'no-es-un-correo', password: 'x' })).toBeNull()
     expect(findOne).not.toHaveBeenCalled()
   })
+
+  it('gasta el mismo bcrypt cuando el correo no existe, para no delatarlo por tiempo', async () => {
+    findOne.mockResolvedValue(null)
+    const compare = vi.spyOn(bcrypt, 'compare')
+    try {
+      expect(
+        await authorizeWithPassword({ email: 'nadie@example.com', password: 'contrasena-larga' }),
+      ).toBeNull()
+      expect(compare).toHaveBeenCalledTimes(1)
+      const [, hash] = compare.mock.calls[0]
+      expect(hash).toMatch(/^\$2[aby]\$12\$/)
+    } finally {
+      compare.mockRestore()
+    }
+  })
+
+  it('gasta el mismo bcrypt cuando la cuenta no tiene contraseña (alta por OAuth)', async () => {
+    findOne.mockResolvedValue({ ...user('ana@example.com'), password: undefined })
+    const compare = vi.spyOn(bcrypt, 'compare')
+    try {
+      expect(
+        await authorizeWithPassword({ email: 'ana@example.com', password: 'contrasena-larga' }),
+      ).toBeNull()
+      expect(compare).toHaveBeenCalledTimes(1)
+    } finally {
+      compare.mockRestore()
+    }
+  })
 })
