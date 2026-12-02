@@ -154,7 +154,7 @@ export default function ShiftCalendar({ timeZone }: Props) {
 
   async function handleEventDrop({ event, start, end }: EventInteractionArgs<CalendarEvent>) {
     try {
-      const response = await fetch(`/api/shifts/${event.id}`, {
+      const response = await fetch(`/api/shifts/${encodeURIComponent(event.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

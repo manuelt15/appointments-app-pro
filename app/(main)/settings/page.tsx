@@ -120,7 +120,7 @@ export default function SettingsPage() {
     setDeleting(true)
 
     try {
-      const response = await fetch(`/api/api-keys/${deleteTarget._id}`, { method: 'DELETE' })
+      const response = await fetch(`/api/api-keys/${encodeURIComponent(deleteTarget._id)}`, { method: 'DELETE' })
       if (!response.ok) throw new Error(t('settings.apiKeys.revokeError'))
       setKeys((current) => current.filter((key) => key._id !== deleteTarget._id))
       setDeleteTarget(null)

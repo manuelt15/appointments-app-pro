@@ -47,7 +47,7 @@ export default function EmployeeList() {
     setDeleting(true)
 
     try {
-      const response = await fetch(`/api/employees/${deleteTarget._id}`, { method: 'DELETE' })
+      const response = await fetch(`/api/employees/${encodeURIComponent(deleteTarget._id)}`, { method: 'DELETE' })
       if (!response.ok) throw new Error(t('employees.removeError'))
       setEmployees((current) => current.filter((employee) => employee._id !== deleteTarget._id))
       setDeleteTarget(null)
@@ -85,7 +85,7 @@ export default function EmployeeList() {
         {employees.map((employee) => (
           <li key={employee._id} className="flex min-w-0 items-center justify-between gap-4 px-4 py-4 sm:px-5">
             <Link
-              href={`/employees/${employee._id}`}
+              href={`/employees/${encodeURIComponent(employee._id)}`}
               className="flex min-w-0 flex-1 items-center gap-3 rounded-sm can-hover:hover:opacity-80"
             >
               <span className="size-8 shrink-0 rounded-full" style={{ backgroundColor: employee.color }} aria-hidden="true" />

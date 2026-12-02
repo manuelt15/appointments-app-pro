@@ -125,7 +125,7 @@ export default function ShiftModal({ shift, defaultStart, defaultEnd, defaultEmp
         startTime: startTimeIso,
         endTime: endTimeIso,
       }
-      const url = shift ? `/api/shifts/${shift._id}` : '/api/shifts'
+      const url = shift ? `/api/shifts/${encodeURIComponent(shift._id)}` : '/api/shifts'
       const response = await fetch(url, {
         method: shift ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -152,7 +152,7 @@ export default function ShiftModal({ shift, defaultStart, defaultEnd, defaultEmp
 
     setLoading(true)
     try {
-      const response = await fetch(`/api/shifts/${shift._id}`, { method: 'DELETE' })
+      const response = await fetch(`/api/shifts/${encodeURIComponent(shift._id)}`, { method: 'DELETE' })
       if (!response.ok) throw new Error(t('shifts.error.deleteFailed'))
 
       toast.success(t('shifts.saved.deleted'))
