@@ -1,5 +1,14 @@
 # Pendientes — Shift App
 
+- **Correo sin verificar, a la espera de Resend (anotado el 2026-12-02).** El alta comprueba que el
+  dominio exista y pueda recibir correo (`lib/auth/email-domain.ts`, commit `43e9c5d`), pero **no
+  verifica el buzón**: eso exige enviar un token y el repo no tiene proveedor. `lib/schedule/email.ts`
+  es el único hueco donde va el proveedor y hoy lanza `EmailProviderNotConfigured`, con
+  `isEmailConfigured()` en `false`, así que el envío del cuadrante está desactivado y avisado. La
+  cuenta se guarda con `emailVerified: null`, que es la verdad. **Manuel avisa el día que se configure
+  Resend**: al cablearlo, el flujo de confirmación se enciende sin tocar nada más y el hallazgo
+  `appointments-app-pro-2026-12-01-004` se puede cerrar entero.
+
 - **Borrado de cuenta: desplegado el 2026-11-28, con dos pasos pendientes de Manuel.** Ver
   [handover](../tasks/handovers-archive/HANDOVER-2026-11-28-borrado-de-cuenta.md). Falta (1) pasar
   `scripts/backfill-user-business-id.mjs` en producción, ensayo primero y luego `--apply`, porque la
