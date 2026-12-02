@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   connectDB: vi.fn(async () => undefined),
   usersUpdateOne: vi.fn(),
+  userBusinessId: vi.fn(),
   businessFindOne: vi.fn(),
   businessCountDocuments: vi.fn(),
   businessCreate: vi.fn(),
@@ -18,6 +19,10 @@ vi.mock('@/lib/mongodb/client', () => ({
     db: () => ({ collection: () => ({ updateOne: mocks.usersUpdateOne }) }),
   }),
 }))
+vi.mock('@/lib/account/user-record', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/account/user-record')>()
+  return { ...actual, userBusinessId: mocks.userBusinessId }
+})
 vi.mock('@/lib/mongodb/models/Business', () => ({
   Business: {
     findOne: mocks.businessFindOne,
@@ -46,6 +51,7 @@ beforeEach(() => {
   mocks.businessCountDocuments.mockResolvedValue(0)
   mocks.businessCreate.mockResolvedValue({ _id: BUSINESS_ID, ownerId: OWNER, name: 'Peluqueria Ana' })
   mocks.usersUpdateOne.mockResolvedValue({ modifiedCount: 1 })
+  mocks.userBusinessId.mockResolvedValue(null)
 })
 
 describe('POST /api/business sin sesion', () => {
@@ -78,6 +84,31 @@ describe('POST /api/business con sesion', () => {
     const response = await POST(createRequest())
 
     expect(response.status).toBe(409)
+    expect(mocks.usersUpdateOne).not.toHaveBeenCalled()
+  })
+
+  it('una cuenta huerfana no crea otro negocio ni pisa el puntero a sus datos', async () => {
+    mocks.userBusinessId.mockResolvedValue(BUSINESS_ID.toString())
+
+    const response = await POST(createRequest())
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      details: { reason: 'orphan-records' },
+    })
+    expect(mocks.businessCreate).not.toHaveBeenCalled()
+    expect(mocks.usersUpdateOne).not.toHaveBeenCalled()
+  })
+
+  it('responde 400 a un cuerpo que no es JSON, sin crear ni enlazar nada', async () => {
+    const response = await POST(
+      new NextRequest('http://localhost/api/business', { method: 'POST', body: '{' }),
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ success: false, error: 'Invalid JSON body' })
+    expect(mocks.businessCreate).not.toHaveBeenCalled()
     expect(mocks.usersUpdateOne).not.toHaveBeenCalled()
   })
 })

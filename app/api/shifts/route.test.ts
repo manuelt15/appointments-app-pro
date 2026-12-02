@@ -129,4 +129,18 @@ describe('POST /api/shifts', () => {
     )
     expect(saveRecord).not.toHaveBeenCalled()
   })
+
+  it('responde 400 a un cuerpo que no es JSON, sin bloquear ni guardar', async () => {
+    const response = await POST(
+      new NextRequest('http://localhost/api/shifts', { method: 'POST', body: '{' }),
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      error: 'El cuerpo de la petición no es un JSON válido',
+    })
+    expect(lockMocks.findOneAndUpdate).not.toHaveBeenCalled()
+    expect(saveRecord).not.toHaveBeenCalled()
+  })
 })

@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import bcrypt from 'bcryptjs'
 import { apiSuccess, apiError } from '@/lib/api/response'
+import { readJson } from '@/lib/api/json'
 import { clientPromise } from '@/lib/mongodb/client'
 import { isDuplicateKeyError } from '@/lib/mongodb/indexes'
 import { privacyConsentFields } from '@/lib/legal/privacy'
@@ -9,8 +10,8 @@ import { emailLookup } from '@/lib/auth/email'
 import { checkRegister, recordRegister, registerIp, sleep } from '@/lib/api/register-limit'
 
 const RegisterSchema = z.object({
-  name: z.string().min(1),
-  email: z.email(),
+  name: z.string().min(1).max(120, 'Name is too long'),
+  email: z.email().max(254),
   password: z.string().min(8),
   // The account cannot be created unless the privacy notice was accepted. The
   // form checks the box client-side, but the API cannot trust that: without
@@ -19,8 +20,9 @@ const RegisterSchema = z.object({
 })
 
 export async function POST(request: NextRequest) {
-  const body = await request.json()
-  const parsed = RegisterSchema.safeParse(body)
+  const json = await readJson(request)
+  if (!json.ok) return apiError('Invalid JSON body', 400)
+  const parsed = RegisterSchema.safeParse(json.body)
   if (!parsed.success) return apiError('Validation error', 400, parsed.error.flatten())
 
   // El alta es anónima y cada petición válida paga un bcrypt de coste 12. La

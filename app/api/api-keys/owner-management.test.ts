@@ -19,7 +19,7 @@ const businessId = 'owner-business'
 const request = () => new NextRequest('http://localhost/api/api-keys', {
   method: 'POST', body: JSON.stringify({ name: 'New key' }),
 })
-const context = { params: Promise.resolve({ id: 'key-id' }) }
+const context = { params: Promise.resolve({ id: '507f1f77bcf86cd799439031' }) }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -51,9 +51,12 @@ describe('owner-only API key management (appointments-2026-11-10-001)', () => {
 
   it('still scopes owner revocation to the authenticated business', async () => {
     mocks.resolveAuth.mockResolvedValue({ businessId, userId: 'owner', authType: 'session' })
-    mocks.findOneAndDelete.mockResolvedValue({ _id: 'key-id' })
+    mocks.findOneAndDelete.mockResolvedValue({ _id: '507f1f77bcf86cd799439031' })
     expect((await DELETE(request(), context)).status).toBe(200)
-    expect(mocks.findOneAndDelete).toHaveBeenCalledWith({ _id: 'key-id', businessId })
+    expect(mocks.findOneAndDelete).toHaveBeenCalledWith({
+      _id: '507f1f77bcf86cd799439031',
+      businessId,
+    })
   })
 
   it('continues to reject unauthenticated callers', async () => {

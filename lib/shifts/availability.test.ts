@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CoverageQuerySchema, buildCoverageFilter } from './availability'
+import { CoverageQuerySchema, MAX_COVERAGE_WINDOW_DAYS, buildCoverageFilter } from './availability'
 
 const interval = {
   start_time: '2026-09-12T09:00:00+02:00',
@@ -23,6 +23,31 @@ describe('coverage query', () => {
       start_time: interval.end_time,
       end_time: interval.start_time,
     }).success).toBe(false)
+  })
+
+  it(`accepts a window of exactly ${MAX_COVERAGE_WINDOW_DAYS} days`, () => {
+    const start = new Date('2026-09-01T00:00:00.000Z')
+    const end = new Date(start.getTime() + MAX_COVERAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000)
+
+    expect(CoverageQuerySchema.safeParse({
+      start_time: start.toISOString(),
+      end_time: end.toISOString(),
+    }).success).toBe(true)
+  })
+
+  it('rejects a window longer than the cap instead of loading the whole history', () => {
+    const start = new Date('2026-01-01T00:00:00.000Z')
+    const end = new Date('2026-09-01T00:00:00.000Z')
+
+    const result = CoverageQuerySchema.safeParse({
+      start_time: start.toISOString(),
+      end_time: end.toISOString(),
+    })
+
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error.issues[0].message).toContain(String(MAX_COVERAGE_WINDOW_DAYS))
+    }
   })
 
   it('builds a business-scoped overlap lookup', () => {

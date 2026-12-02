@@ -159,4 +159,15 @@ describe('POST /api/register', () => {
       hash.mockRestore()
     }
   })
+
+  it('responde 400 a un cuerpo que no es JSON, sin tocar la base', async () => {
+    const response = await POST(
+      new NextRequest('http://localhost/api/register', { method: 'POST', body: '{' } ),
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ success: false, error: 'Invalid JSON body' })
+    expect(findOne).not.toHaveBeenCalled()
+    expect(insertOne).not.toHaveBeenCalled()
+  })
 })

@@ -34,12 +34,21 @@ export const employeeIdParam = objectId.transform(canonicalEmployeeId)
 
 const employeeIdField = employeeIdParam
 
+// Una nota de turno es una línea de contexto ("cambio con Marta", "sin coche"),
+// no un documento: 500 caracteres sobran para lo que se lee en el calendario y
+// en el PDF. Sin tope, el campo era un vertedero de texto persistido.
+const NOTES_MAX_LENGTH = 500
+
 const shiftFields = {
   employeeId: employeeIdField,
   startTime: z.string().datetime({ offset: true }),
   endTime: z.string().datetime({ offset: true }),
   type: z.enum(SHIFT_TYPES),
-  notes: z.string().optional().nullable(),
+  notes: z
+    .string()
+    .max(NOTES_MAX_LENGTH, `Notes cannot exceed ${NOTES_MAX_LENGTH} characters`)
+    .optional()
+    .nullable(),
 }
 
 export const CreateShiftSchema = z.object({

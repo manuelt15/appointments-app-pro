@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { resolveAuth } from '@/lib/api/auth'
 import { apiSuccess, apiError } from '@/lib/api/response'
+import { readJson } from '@/lib/api/json'
 import { requestLocale } from '@/lib/i18n/request'
 import { t } from '@/lib/i18n/translate'
 import { SchedulingBusyError, withSchedulingLock } from '@/lib/shifts/scheduling-lock'
@@ -17,10 +18,10 @@ const calendarDate = z.string().refine(isCalendarDate, 'Expected a YYYY-MM-DD da
 const UpdateSchema = z.object({
   fullName: employeeName.optional(),
   email: employeeEmail.optional().nullable(),
-  phone: z.string().optional().nullable(),
+  phone: z.string().max(32, 'Phone is too long').optional().nullable(),
   birthday: calendarDate.optional().nullable(),
   startDate: calendarDate.optional().nullable(),
-  color: z.string().optional(),
+  color: z.string().max(32, 'Color is too long').optional(),
 })
 
 /**
@@ -52,8 +53,9 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/employee
   const auth = await resolveAuth(request)
   if (!auth) return apiError('Unauthorized', 401)
 
-  const body = await request.json()
-  const parsed = UpdateSchema.safeParse(body)
+  const json = await readJson(request)
+  if (!json.ok) return apiError(t(locale, 'shifts.error.invalidBody'), 400)
+  const parsed = UpdateSchema.safeParse(json.body)
   if (!parsed.success) return apiError(t(locale, 'shifts.error.validation'), 400, parsed.error.flatten())
 
   const employeeId = await parseEmployeeId(ctx)
