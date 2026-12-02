@@ -15,6 +15,11 @@ export type AuthContext = {
 
 const LAST_USED_THROTTLE_MS = 60 * 1000
 
+// Una clave sin fecha no se puede contener si se filtra, asi que no autentica.
+// Las claves anteriores a esta regla que no tengan expiresAt dejan de valer y
+// hay que emitir una nueva; la vida por defecto de una clave nueva es de 90
+// dias (ver app/api/api-keys/route.ts).
+
 // Solo las escrituras refrescan `lastUsedAt`. Una lectura no deja rastro: el
 // sello delataba cuando alguien consultaba con la clave, y ademas convertia cada
 // GET en un write.
@@ -53,7 +58,9 @@ export async function resolveAuth(request: NextRequest): Promise<AuthContext | n
     const keyHash = createHash('sha256').update(apiKey).digest('hex')
     const keyRow = await ApiKey.findOne({ keyHash })
     if (!keyRow) return null
-    if (keyRow.expiresAt && keyRow.expiresAt < new Date()) return null
+    // Sin fecha de caducidad no hay forma de contener una clave filtrada: la
+    // ausencia del campo se trata como fallo, no como "no ha caducado".
+    if (!keyRow.expiresAt || keyRow.expiresAt <= new Date()) return null
     if (!(await ownerStillExists(keyRow.businessId))) return null
     // lastUsedAt is bookkeeping, not security: writing it on every request
     // turned reads into writes. Only a write refreshes it, at most once a minute.

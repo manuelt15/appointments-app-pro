@@ -6,6 +6,7 @@ import { clientPromise } from '@/lib/mongodb/client'
 import { isDuplicateKeyError } from '@/lib/mongodb/indexes'
 import { privacyConsentFields } from '@/lib/legal/privacy'
 import { emailLookup } from '@/lib/auth/email'
+import { checkRegister, recordRegister, registerIp, sleep } from '@/lib/api/register-limit'
 
 const RegisterSchema = z.object({
   name: z.string().min(1),
@@ -21,6 +22,19 @@ export async function POST(request: NextRequest) {
   const body = await request.json()
   const parsed = RegisterSchema.safeParse(body)
   if (!parsed.success) return apiError('Validation error', 400, parsed.error.flatten())
+
+  // El alta es anónima y cada petición válida paga un bcrypt de coste 12. La
+  // cuota por IP va antes de tocar la base y de hashear: una IP bloqueada no
+  // cuesta nada, y los intentos siguientes esperan un retardo creciente.
+  const ip = registerIp(request.headers)
+  const verdict = checkRegister(ip)
+  if (!verdict.allowed) {
+    const response = apiError('Too many registration attempts', 429)
+    response.headers.set('Retry-After', String(Math.max(1, Math.ceil(verdict.retryAfterMs / 1000))))
+    return response
+  }
+  const delayMs = recordRegister(ip)
+  if (delayMs > 0) await sleep(delayMs)
 
   const client = await clientPromise
   const db = client.db()
