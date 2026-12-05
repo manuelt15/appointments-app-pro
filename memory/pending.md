@@ -1,5 +1,12 @@
 # Pendientes — Shift App
 
+- **Revisar el icono en Vercel en el próximo despliegue (anotado el 2026-12-05).** El panel de
+  Vercel mostraba el triángulo por defecto: no había `/favicon.ico` (404) y la portada redirige a
+  `/login`, así que Vercel no llegaba al `icon.svg`. En `07f2bb7` se añadió `app/favicon.ico`
+  (DIB, 16/32/48 px, mismo dibujo que `icon.svg`). Cada fila de Deployments guarda el icono de su
+  despliegue: **al desplegar, mirar que la fila nueva salga con el icono de Shift App.** Si sigue
+  el triángulo, la hipótesis era mala.
+
 - **Correo sin verificar, a la espera de Resend (anotado el 2026-12-02).** El alta comprueba que el
   dominio exista y pueda recibir correo (`lib/auth/email-domain.ts`, commit `43e9c5d`), pero **no
   verifica el buzón**: eso exige enviar un token y el repo no tiene proveedor. `lib/schedule/email.ts`
