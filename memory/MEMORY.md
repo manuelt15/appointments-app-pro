@@ -8,11 +8,15 @@ pdf-lib y un servidor MCP para conectar agentes. Tests con vitest.
 Reglas de código: `AGENTS.md` (Next: se reescribe al arrancar `next dev`), `CLAUDE.md` (cambios
 quirúrgicos, simplicidad) y `DESIGN.md` (interfaz). No se repiten aquí.
 
-Actualizada: 2026-11-28
+Actualizada: 2026-12-06
 
-Baseline enlaces rotos: 0 (2026-11-28)
+Baseline enlaces rotos: 0 (2026-12-06)
 
 ## Última sesión
+
+- [2026-12-06, landing pública y LinkedIn](../tasks/handovers-archive/HANDOVER-2026-12-06-landing-y-linkedin.md)
+  — la raíz pasa a ser una landing con vídeo y acciones reales, captura nueva con nombres creíbles
+  y tarjeta de previsualización; desplegado y verificado en producción.
 
 - [2026-11-28, borrado de cuenta](../tasks/handovers-archive/HANDOVER-2026-11-28-borrado-de-cuenta.md)
   — de la nada a producción en 40 commits, con dos gates y cinco pasadas de seguridad; queda el

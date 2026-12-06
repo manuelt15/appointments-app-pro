@@ -246,3 +246,23 @@ esté. La revisión la hizo el CISO enfrentando texto y código.
 diccionarios, README). Si un test la defiende, decidir primero si la cumple el código y después
 actualizarlo: un test puede estar blindando una mentira.
 
+
+## La landing no anuncia lo que no funciona
+
+**Corrección (2026-12-06):** la primera lista de acciones incluía "manda los turnos por correo".
+**Causa:** la pantalla de envío existe y prepara los mensajes a cada empleado, así que parecía una
+función terminada. En realidad `lib/schedule/email.ts` lanza `EmailProviderNotConfigured` e
+`isEmailConfigured()` devuelve false: no envía nada.
+**Fix:** la sección se quedó con cuatro acciones comprobables, cada una con la ruta donde se hace.
+**Regla:** antes de anunciar una función, seguir el camino hasta el efecto real (la llamada de red,
+la escritura en base, el fichero que sale). Una UI que existe no es una función que funciona.
+
+## Interpolar un vídeo de capturas lo estropea
+
+**Corrección (2026-12-06):** el vídeo de la demo salió con una animación pastosa que Manuel rechazó.
+**Causa:** se pasó de 4 a 30 fps con `minterpolate` de ffmpeg, que mezcla fotogramas. En capturas de
+pantalla eso emborrona el texto y convierte el cierre del modal en un fundido.
+**Fix:** duplicar los fotogramas con `fps=30` y dibujar el cursor encima con `overlay` y
+`eval=frame`. El fondo solo cambia en los clics, así que duplicarlo es correcto; lo único que
+necesita suavidad es el cursor.
+**Regla:** en vídeos de interfaz, no interpolar la imagen. Suavizar solo la capa que se mueve.

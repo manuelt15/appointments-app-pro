@@ -3,7 +3,8 @@
 - **Revisar el icono en Vercel en el próximo despliegue (anotado el 2026-12-05).** El panel de
   Vercel mostraba el triángulo por defecto: no había `/favicon.ico` (404) y la portada redirige a
   `/login`, así que Vercel no llegaba al `icon.svg`. En `07f2bb7` se añadió `app/favicon.ico`
-  (DIB, 16/32/48 px, mismo dibujo que `icon.svg`). Cada fila de Deployments guarda el icono de su
+  (DIB, 16/32/48 px, mismo dibujo que `icon.svg`). Desde `acdd5a7` la portada ya es pública, así que
+  la segunda mitad de la hipótesis deja de aplicar. Cada fila de Deployments guarda el icono de su
   despliegue: **al desplegar, mirar que la fila nueva salga con el icono de Shift App.** Si sigue
   el triángulo, la hipótesis era mala.
 
@@ -58,5 +59,12 @@
   **Queda fuera, y es el siguiente paso:** el PDF del cuadrante, el PDF del historial y el correo del
   cuadrante siguen usando `TYPE_LABELS` de `lib/schedule/week.ts`, que está en inglés. Hay que decidir
   si el PDF sale en el idioma de quien lo descarga o en el del negocio.
+
+## ⛔ Decidido: no reescribir el historial por los emails (2026-12-06)
+
+Los repos públicos `appointments-app-pro` (105 commits con el Gmail, 2 con `manuel@santayanahome.com`)
+e `indice` (44 con el Gmail) exponen correos en el historial. No hay secretos: gitleaks sale limpio en
+los cuatro repos. Manuel decidió dejar el historial como está en vez de reescribirlo con force-push.
+No volver a proponerlo salvo que lo pida él.
 
 - **Límite conocido del PDF del cuadrante (anotado 2026-11-12, sin arreglar a propósito).** El cuadrante es **una sola página**: con la fila en su mínimo entran unas **13 personas** y el resto se descarta en silencio —el PDF parece completo y le falta gente—. Hoy las plantillas son más pequeñas, así que Manuel decidió no tocarlo. Si algún día se usa con plantillas grandes, la solución es **paginar** (página nueva repitiendo la cabecera de días), no encoger la letra. El aviso está también en el código, sobre el bucle de `lib/schedule/pdf.ts`.
