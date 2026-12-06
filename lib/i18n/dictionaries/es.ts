@@ -224,14 +224,6 @@ export const es = {
   'settings.account.orphanLeave': 'Leer el aviso de privacidad',
 
   // Acceso
-  'auth.signIn': 'Entrar',
-  'auth.signingIn': 'Entrando…',
-  'auth.email': 'Correo electrónico',
-  'auth.password': 'Contraseña',
-  'auth.name': 'Nombre',
-  'auth.namePlaceholder': 'Tu nombre',
-  'auth.passwordPlaceholder': 'Mínimo 8 caracteres',
-  'auth.or': 'o',
   'auth.continueWithGoogle': 'Continuar con Google',
   'auth.continueWithGitHub': 'Continuar con GitHub',
   'auth.consentPrefix': 'He leído y acepto el ',
@@ -251,19 +243,14 @@ export const es = {
   // nada que hacer: queda pendiente de revisión.
   'auth.accountDeletionPending':
     'Tu cuenta está cerrada y el acceso, cortado. La supresión de tus datos queda pendiente de revisión; hasta entonces puede quedar información de tu cuenta en nuestros sistemas.',
-  'auth.invalidCredentials': 'Correo o contraseña incorrectos',
-  'auth.signInFailed': 'No se ha podido entrar. Inténtalo de nuevo.',
   'auth.register.title': 'Crear cuenta',
   'auth.register.subtitle':
     'Configura el calendario de turnos de tu equipo: añade empleados, planifica sus horas y controla los días libres.',
   'auth.register.footerQuestion': '¿Ya tienes cuenta? ',
   'auth.register.footerLink': 'Entra',
   'auth.register.oauthReady': 'Google y GitHub crearán tu cuenta con el aviso de privacidad aceptado.',
-  'auth.register.oauthNeedsConsent': 'Acepta el aviso de privacidad de abajo para continuar con Google o GitHub.',
-  'auth.register.creating': 'Creando la cuenta…',
-  'auth.register.submit': 'Crear cuenta',
+  'auth.register.oauthNeedsConsent': 'Acepta el aviso de privacidad de arriba para continuar con Google o GitHub.',
   'auth.registrationFailed': 'No se ha podido crear la cuenta',
-  'auth.signInAfterRegistrationFailed': 'No se ha podido entrar después de crear la cuenta',
   'auth.acceptPrivacy.title': 'Acepta el aviso de privacidad',
   'auth.acceptPrivacy.subtitle':
     'Tu cuenta todavía no está creada. Lee el aviso de privacidad, acéptalo y continúa con el mismo proveedor con el que has entrado.',

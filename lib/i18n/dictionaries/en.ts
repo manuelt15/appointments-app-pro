@@ -220,14 +220,6 @@ export const en: typeof es = {
   'settings.account.orphanLeave': 'Read the privacy notice',
 
   // Auth
-  'auth.signIn': 'Sign in',
-  'auth.signingIn': 'Signing in…',
-  'auth.email': 'Email',
-  'auth.password': 'Password',
-  'auth.name': 'Name',
-  'auth.namePlaceholder': 'Your name',
-  'auth.passwordPlaceholder': 'Minimum 8 characters',
-  'auth.or': 'or',
   'auth.continueWithGoogle': 'Continue with Google',
   'auth.continueWithGitHub': 'Continue with GitHub',
   'auth.consentPrefix': 'I have read and accept the ',
@@ -244,19 +236,14 @@ export const en: typeof es = {
   'auth.accountDeleted': 'Account deleted. Your data is gone.',
   'auth.accountDeletionPending':
     'Your account is closed and access is cut off. Deleting your data is pending review; until then some information from your account may remain in our systems.',
-  'auth.invalidCredentials': 'Invalid email or password',
-  'auth.signInFailed': 'Sign in failed. Try again.',
   'auth.register.title': 'Create account',
   'auth.register.subtitle':
     'Set up your team\'s shift schedule: add employees, plan their hours and track time off.',
   'auth.register.footerQuestion': 'Already have an account? ',
   'auth.register.footerLink': 'Sign in',
   'auth.register.oauthReady': 'Google and GitHub will create your account with the privacy notice accepted.',
-  'auth.register.oauthNeedsConsent': 'Accept the privacy notice below to continue with Google or GitHub.',
-  'auth.register.creating': 'Creating account…',
-  'auth.register.submit': 'Create account',
+  'auth.register.oauthNeedsConsent': 'Accept the privacy notice above to continue with Google or GitHub.',
   'auth.registrationFailed': 'Registration failed',
-  'auth.signInAfterRegistrationFailed': 'Sign in failed after registration',
   'auth.acceptPrivacy.title': 'Accept the privacy notice',
   'auth.acceptPrivacy.subtitle':
     'Your account has not been created yet. Read the privacy notice, accept it and continue with the same provider you used to sign in.',

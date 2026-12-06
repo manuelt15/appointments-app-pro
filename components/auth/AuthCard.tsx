@@ -69,17 +69,6 @@ export function OAuthButtons({
   )
 }
 
-export function AuthSeparator() {
-  const { t } = useLocale()
-  return (
-    <div className="flex items-center gap-3" aria-hidden="true">
-      <span className="h-px flex-1 bg-border" />
-      <span className="text-xs text-body">{t('auth.or')}</span>
-      <span className="h-px flex-1 bg-border" />
-    </div>
-  )
-}
-
 function GoogleIcon() {
   return (
     <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true">

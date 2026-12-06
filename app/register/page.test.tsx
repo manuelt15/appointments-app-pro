@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderInLocale } from '@/lib/i18n/test-locale'
 import RegisterPage from './page'
 
+// LocaleProvider calls useRouter when rendering under the test renderer.
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }))
@@ -39,10 +40,22 @@ describe('RegisterPage', () => {
     }
 
     expect(html).toContain('id="oauth-consent-hint"')
-    expect(html).toContain('Accept the privacy notice below to continue with Google or GitHub.')
+    expect(html).toContain('Accept the privacy notice above to continue with Google or GitHub.')
   })
 
-  it('mantiene la casilla de consentimiento que exige el registro por credenciales', () => {
+  it('solo ofrece Google y GitHub, sin formulario de alta por contrasena', () => {
+    const html = renderRegister()
+
+    for (const label of ['Continue with Google', 'Continue with GitHub']) {
+      expect(oauthButton(html, label), label).toBeDefined()
+    }
+    expect(html).not.toContain('<form')
+    expect(html).not.toContain('type="email"')
+    expect(html).not.toContain('type="password"')
+    expect(html).not.toContain('Password')
+  })
+
+  it('mantiene la casilla de consentimiento que exige crear la cuenta', () => {
     const html = renderRegister()
 
     expect(html).toContain('id="consent"')
@@ -54,7 +67,7 @@ describe('RegisterPage', () => {
 
     expect(html).toContain('He leído y acepto el')
     expect(html).toContain('aviso de privacidad')
-    expect(html).toContain('Acepta el aviso de privacidad de abajo para continuar con Google o GitHub.')
+    expect(html).toContain('Acepta el aviso de privacidad de arriba para continuar con Google o GitHub.')
     expect(html).not.toContain('I have read and accept the')
   })
 })

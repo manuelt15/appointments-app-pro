@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderInLocale } from '@/lib/i18n/test-locale'
 import LoginPage from './page'
 
+// LocaleProvider calls useRouter when rendering under the test renderer.
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }))
@@ -43,12 +44,16 @@ describe('LoginPage', () => {
     expect(html).toContain('Accept the privacy notice above to continue with Google or GitHub.')
   })
 
-  it('no exige la casilla para entrar con correo y contrasena', () => {
+  it('solo ofrece Google y GitHub, sin acceso por correo ni contrasena', () => {
     const html = renderLogin()
 
-    const signInButton = html.match(/<button\b[^>]*>\s*Sign in\s*<\/button>/)?.[0]
-    expect(signInButton).toBeDefined()
-    expect(signInButton).not.toMatch(/\sdisabled(=""|\s|>)/)
+    for (const label of ['Continue with Google', 'Continue with GitHub']) {
+      expect(oauthButton(html, label), label).toBeDefined()
+    }
+    expect(html).not.toContain('<form')
+    expect(html).not.toContain('type="email"')
+    expect(html).not.toContain('type="password"')
+    expect(html).not.toContain('Password')
   })
 
   it('en espanol no deja restos de texto en ingles', () => {
@@ -57,6 +62,6 @@ describe('LoginPage', () => {
     expect(html).toContain('Entrar')
     expect(html).toContain('Acepta el aviso de privacidad de arriba para continuar con Google o GitHub.')
     expect(html).not.toContain('Continue with Google')
-    expect(html).not.toContain('Sign in')
+    expect(html).not.toContain('Contraseña')
   })
 })
