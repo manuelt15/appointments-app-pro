@@ -16,6 +16,7 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://appointments-app-pro.vercel.app'),
   title: 'Shift App',
   description: 'Employee shift scheduling',
 }
