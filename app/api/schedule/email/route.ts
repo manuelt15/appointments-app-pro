@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
 
   for (const message of ready) {
     try {
-      await sendEmail(message)
+      await sendEmail()
       sent += 1
     } catch (error) {
       if (error instanceof EmailProviderNotConfigured) {

@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'Staff Schedule',
+  title: 'Shift App',
   description: 'Employee shift scheduling',
 }
 

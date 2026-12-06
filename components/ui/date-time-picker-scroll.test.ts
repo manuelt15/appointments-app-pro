@@ -5,15 +5,20 @@ import { scrollSelectedIntoView, timeListRefCallback } from './date-time-picker'
 const LIST_HEIGHT = 256 // max-h-64 del contenedor de horas
 const SLOT_HEIGHT = 30
 
-/** Doble del contenedor de horas: la lista de 48 botones y su scroll. */
-function fakeList(selectedSlot: number | null, height = LIST_HEIGHT) {
+/** Doble del contenedor de horas: la lista de 48 botones y su scroll.
+ *  `containerOffset` simula el desfase real: `offsetTop` se mide contra el ancestro
+ *  posicionado (el wrapper del popover o el diálogo), no contra la lista. */
+function fakeList(selectedSlot: number | null, height = LIST_HEIGHT, containerOffset = 0) {
   const queried: string[] = []
   const list = {
     clientHeight: height,
     scrollTop: 0,
+    offsetTop: containerOffset,
     querySelector(selector: string) {
       queried.push(selector)
-      return selectedSlot === null ? null : { offsetTop: selectedSlot * SLOT_HEIGHT, offsetHeight: SLOT_HEIGHT }
+      return selectedSlot === null
+        ? null
+        : { offsetTop: containerOffset + selectedSlot * SLOT_HEIGHT, offsetHeight: SLOT_HEIGHT }
     },
   }
   return { list: list as unknown as HTMLElement, element: list, queried }
@@ -51,6 +56,17 @@ describe('la lista de horas se coloca en la hora marcada al abrir', () => {
     const { list, element } = fakeList(null)
     expect(() => scrollSelectedIntoView(list)).not.toThrow()
     expect(element.scrollTop).toBe(0)
+  })
+
+  it('descuenta el desfase de la lista dentro del popover o del diálogo', () => {
+    // En el DOM real `offsetTop` del botón se mide contra el wrapper posicionado, que
+    // incluye el calendario encima de la lista. Sin restar el offset de la lista, la
+    // hora marcada se va al fondo y la lista se abre en otra hora (09:00 se veía 12:00).
+    const slot = 18 // 09:00
+    const { list, element } = fakeList(slot, LIST_HEIGHT, 321)
+    scrollSelectedIntoView(list)
+
+    expect(element.scrollTop).toBeCloseTo(slot * SLOT_HEIGHT - (LIST_HEIGHT - SLOT_HEIGHT) / 2, 0)
   })
 
   it('no revienta cuando el desplegable aún no ha montado la lista', () => {

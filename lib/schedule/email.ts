@@ -99,7 +99,7 @@ export class EmailProviderNotConfigured extends Error {
  * The single seam where a provider goes. Wire Resend or SMTP here and the
  * button starts delivering with no other change.
  */
-export async function sendEmail(_message: PreparedEmail): Promise<void> {
+export async function sendEmail(): Promise<void> {
   throw new EmailProviderNotConfigured()
 }
 
