@@ -28,7 +28,7 @@ export function StageVideo() {
       loop
       playsInline
       preload="metadata"
-      aria-label="Recorrido por el calendario semanal de Shift App: turnos del equipo, apertura de un turno nuevo y selector de fecha y hora."
+      aria-label="Recorrido por Shift App: calendario semanal del equipo, elección de la hora de un turno nuevo, creación y confirmación de turno creado."
     >
       <source src="/shift-app/shift-app-cursor.mp4" type="video/mp4" />
     </video>

@@ -104,7 +104,7 @@ export function LandingPage() {
                 <StageVideo />
               </div>
               <figcaption className="mt-3 text-center text-xs text-body">
-                Recorrido de 14 segundos por el calendario semanal. Sin sonido.
+                Recorrido de 14 segundos: se elige la hora, se crea el turno y aparece en el calendario. Sin sonido.
               </figcaption>
             </figure>
           </div>
