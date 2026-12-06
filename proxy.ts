@@ -12,8 +12,10 @@ export default auth((req) => {
   if (pathname.startsWith('/api/')) return NextResponse.next()
 
   // /privacy is the legal notice linked from /register: it must be readable without an account.
+  // The root shows the public landing when there is no session; the page itself
+  // keeps sending signed-in users to /home or the business setup.
   const publicPaths = ['/login', '/register', '/privacy']
-  const isPublic = publicPaths.some((p) => pathname.startsWith(p))
+  const isPublic = pathname === '/' || publicPaths.some((p) => pathname.startsWith(p))
 
   if (!isAuthenticated && !isPublic) {
     return NextResponse.redirect(new URL('/login', req.url))
@@ -27,5 +29,5 @@ export default auth((req) => {
 })
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.svg|public).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.svg|shift-app/).*)'],
 }

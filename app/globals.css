@@ -160,6 +160,15 @@
 }
 
 @layer components {
+  /* Fondo promocional de la landing: el degradado sale de los tokens de datos
+     de la app (chart-1 y chart-3) rebajados sobre la superficie muda. */
+  .landing-stage {
+    background:
+      radial-gradient(80% 120% at 12% 0%, color-mix(in srgb, var(--chart-1) 16%, transparent), transparent 60%),
+      radial-gradient(70% 110% at 92% 8%, color-mix(in srgb, var(--chart-3) 13%, transparent), transparent 55%),
+      var(--muted);
+  }
+
   .rbc-calendar {
     color: var(--foreground);
     font-family: var(--font-geist-sans);
