@@ -1,4 +1,3 @@
-import Image from 'next/image'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { StageVideo } from './StageVideo'
@@ -18,6 +17,29 @@ const VALUE_POINTS = [
   },
 ]
 
+const ACTIONS = [
+  {
+    title: 'Descargar la semana en PDF',
+    body: 'El cuadrante que estás viendo, listo para imprimir o pasar a quien lo necesite.',
+    where: 'Calendario, Descargar esta semana en PDF',
+  },
+  {
+    title: 'Exportar el historial de un mes',
+    body: 'Quién trabajó, cuántas horas y quién estuvo ausente, mes a mes.',
+    where: 'Historial, Descargar PDF',
+  },
+  {
+    title: 'Ver las horas de cada persona',
+    body: 'El total de la semana en la propia fila del empleado, sin sumar a mano.',
+    where: 'Calendario, junto a cada nombre',
+  },
+  {
+    title: 'Crear o cambiar un turno desde la celda',
+    body: 'Pulsa una celda vacía para añadir un turno, o una que ya tenga algo para cambiarlo.',
+    where: 'Calendario, en la propia celda',
+  },
+]
+
 function ShiftMark() {
   return (
     <svg viewBox="0 0 32 32" className="size-7" aria-hidden="true">
@@ -26,22 +48,6 @@ function ShiftMark() {
       <rect x="11" y="14.5" width="15" height="4.5" rx="2.25" className="fill-background opacity-70" />
       <rect x="6" y="21" width="10" height="4.5" rx="2.25" className="fill-background opacity-45" />
     </svg>
-  )
-}
-
-function PhoneShot({ src, alt, caption }: { src: string; alt: string; caption: string }) {
-  return (
-    <figure className="rounded-lg border bg-card p-2 shadow-[0_1px_1px_rgb(0_0_0/0.04)]">
-      <Image
-        src={src}
-        alt={alt}
-        width={780}
-        height={1688}
-        sizes="(min-width: 640px) 260px, 45vw"
-        className="h-auto w-full rounded-sm bg-muted"
-      />
-      <figcaption className="mt-2 px-1 pb-1 text-xs text-faint">{caption}</figcaption>
-    </figure>
   )
 }
 
@@ -127,49 +133,30 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section aria-labelledby="pantallas" className="border-t">
+        <section aria-labelledby="acciones" className="border-t">
           <div className="mx-auto max-w-6xl px-5 py-14 sm:px-8 sm:py-20">
             <div className="max-w-2xl">
-              <p className="font-mono text-xs font-medium tracking-[0.12em] text-faint uppercase">
-                En el móvil y en el escritorio
-              </p>
-              <h2 id="pantallas" className="mt-3 text-[2rem] leading-10 font-semibold tracking-[-0.04em]">
-                El mismo cuadrante, en cualquier pantalla.
+              <p className="font-mono text-xs font-medium tracking-[0.12em] text-faint uppercase">Lo que puedes hacer</p>
+              <h2 id="acciones" className="mt-3 text-[2rem] leading-10 font-semibold tracking-[-0.04em]">
+                Del cuadrante al PDF, sin salir de la app.
               </h2>
               <p className="mt-3 text-base leading-6 text-body">
-                En escritorio trabajas con la semana completa. En el móvil, el selector de fecha y hora se adapta al
-                pulgar.
+                Las acciones que haces cada semana están a un par de clics. Estas son las que existen hoy.
               </p>
             </div>
 
-            <div className="mt-10 grid grid-cols-2 gap-4 sm:mx-auto sm:max-w-xl sm:gap-6">
-              <PhoneShot
-                src="/shift-app/login-movil.png"
-                alt="Pantalla de acceso de Shift App en un móvil, con los botones Continuar con Google y Continuar con GitHub."
-                caption="Acceso en el móvil"
-              />
-              <PhoneShot
-                src="/shift-app/modal-movil.png"
-                alt="Selector de fecha y hora de Shift App en un móvil, con el calendario del mes y la lista de horas."
-                caption="Selector de fecha y hora"
-              />
-            </div>
-
-            <figure className="mx-auto mt-6 max-w-4xl overflow-hidden rounded-lg border bg-card p-2 shadow-[0_1px_1px_rgb(0_0_0/0.04)] sm:mt-8 sm:p-3">
-              <div className="aspect-[16/7] overflow-hidden rounded-sm bg-muted">
-                <Image
-                  src="/shift-app/login-escritorio.png"
-                  alt="Pantalla de acceso de Shift App en escritorio, centrada sobre el fondo claro de la aplicación."
-                  width={1280}
-                  height={900}
-                  loading="eager"
-                  fetchPriority="low"
-                  sizes="(min-width: 896px) 872px, 90vw"
-                  className="h-full w-full object-cover object-center"
-                />
-              </div>
-              <figcaption className="mt-2 px-1 pb-1 text-xs text-faint">Acceso en escritorio</figcaption>
-            </figure>
+            <ul className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2">
+              {ACTIONS.map((action, index) => (
+                <li key={action.title} className="border-t pt-5">
+                  <div className="flex items-baseline gap-3">
+                    <span className="font-mono text-xs text-faint">0{index + 1}</span>
+                    <h3 className="text-base font-semibold tracking-[-0.01em]">{action.title}</h3>
+                  </div>
+                  <p className="mt-2 text-sm leading-5 text-body">{action.body}</p>
+                  <p className="mt-2 font-mono text-[11px] text-faint">{action.where}</p>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
 
