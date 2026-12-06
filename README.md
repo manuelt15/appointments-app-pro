@@ -13,6 +13,8 @@ una persona, y puede ser jornada de trabajo, vacaciones, baja o tiempo libre.
 Dos turnos de la misma persona no pueden solaparse; dos personas sí pueden
 trabajar a la vez.
 
+![Landing de Shift App: el calendario semanal del equipo con el aviso de turno creado](docs/shift-app.png)
+
 ## Stack
 
 - **Next.js 16** (App Router) + TypeScript
