@@ -2,10 +2,15 @@ import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const deleteMany = vi.fn()
-const toArray = vi.fn()
-const countDocuments = vi.fn()
-const deleteOne = vi.fn()
+const shiftsFind = vi.fn()
+const shiftsDeleteMany = vi.fn()
+const shiftsCount = vi.fn()
+const recordsFind = vi.fn()
+const recordsBulkWrite = vi.fn()
+const recordsDeleteMany = vi.fn()
+const recordsCount = vi.fn()
+const employeesFind = vi.fn()
+const employeesDeleteOne = vi.fn()
 const finishPendingDeletions = vi.fn()
 
 vi.mock('@/lib/account/deletion', () => ({ finishPendingDeletions }))
@@ -14,15 +19,30 @@ vi.mock('@/lib/mongodb/client', () => ({
   connectDB: async () => {},
   clientPromise: Promise.resolve({
     db: () => ({
-      collection: (name: string) =>
-        name === 'shifts'
-          ? { deleteMany, countDocuments }
-          : { find: () => ({ toArray }), deleteOne },
+      collection: (name: string) => {
+        if (name === 'shifts') {
+          return { find: shiftsFind, deleteMany: shiftsDeleteMany, countDocuments: shiftsCount }
+        }
+        if (name === 'shiftrecords') {
+          return {
+            find: recordsFind,
+            bulkWrite: recordsBulkWrite,
+            deleteMany: recordsDeleteMany,
+            countDocuments: recordsCount,
+          }
+        }
+        return { find: employeesFind, deleteOne: employeesDeleteOne }
+      },
     }),
   }),
 }))
 
 const { GET } = await import('./route')
+
+const cursor = (rows: unknown[]) => {
+  const value = { sort: () => value, toArray: async () => rows }
+  return value
+}
 
 const request = (authorization?: string) =>
   new NextRequest('http://localhost/api/cron/retention', {
@@ -31,15 +51,45 @@ const request = (authorization?: string) =>
 
 const employee = (id: string) => ({ _id: { toString: () => id } })
 
+const closedShift = () => ({
+  _id: '507f1f77bcf86cd799439091',
+  businessId: 'b1',
+  employeeId: '507f1f77bcf86cd799439011',
+  startTime: new Date('2023-01-10T09:00:00.000Z'),
+  endTime: new Date('2023-01-10T17:00:00.000Z'),
+  type: 'sick_leave',
+  notes: 'parte medico',
+})
+
+const expiredRecord = (shiftId: string, endTime: string) => ({
+  shiftId,
+  businessId: 'b1',
+  employeeId: '507f1f77bcf86cd799439011',
+  startTime: new Date('2023-01-10T09:00:00.000Z'),
+  endTime: new Date(endTime),
+})
+
 describe('GET /api/cron/retention', () => {
   beforeEach(() => {
-    deleteMany.mockReset()
-    toArray.mockReset()
-    countDocuments.mockReset()
-    deleteOne.mockReset()
+    shiftsFind.mockReset()
+    shiftsDeleteMany.mockReset()
+    shiftsCount.mockReset()
+    recordsFind.mockReset()
+    recordsBulkWrite.mockReset()
+    recordsDeleteMany.mockReset()
+    recordsCount.mockReset()
+    employeesFind.mockReset()
+    employeesDeleteOne.mockReset()
     finishPendingDeletions.mockReset()
-    deleteMany.mockResolvedValue({ deletedCount: 3 })
-    toArray.mockResolvedValue([])
+
+    shiftsFind.mockReturnValue(cursor([]))
+    shiftsDeleteMany.mockResolvedValue({ deletedCount: 0 })
+    shiftsCount.mockResolvedValue(0)
+    recordsFind.mockReturnValue(cursor([]))
+    recordsBulkWrite.mockResolvedValue({ upsertedCount: 0 })
+    recordsDeleteMany.mockResolvedValue({ deletedCount: 0 })
+    recordsCount.mockResolvedValue(0)
+    employeesFind.mockReturnValue(cursor([]))
     finishPendingDeletions.mockResolvedValue({ completed: [], pending: [] })
     vi.stubEnv('CRON_SECRET', 'secreto-de-prueba')
   })
@@ -48,7 +98,8 @@ describe('GET /api/cron/retention', () => {
     const response = await GET(request())
 
     expect(response.status).toBe(401)
-    expect(deleteMany).not.toHaveBeenCalled()
+    expect(recordsDeleteMany).not.toHaveBeenCalled()
+    expect(shiftsDeleteMany).not.toHaveBeenCalled()
   })
 
   it('no hace nada si el secreto no esta configurado, en vez de quedar abierta', async () => {
@@ -57,27 +108,110 @@ describe('GET /api/cron/retention', () => {
     const response = await GET(request('Bearer '))
 
     expect(response.status).toBe(500)
-    expect(deleteMany).not.toHaveBeenCalled()
+    expect(recordsDeleteMany).not.toHaveBeenCalled()
   })
 
-  it('borra los turnos caducados y las fichas anonimizadas que ya no tienen turnos', async () => {
-    toArray.mockResolvedValue([employee('aaaabbbbccccddddeeeeffff'), employee('111122223333444455556666')])
-    countDocuments.mockResolvedValueOnce(0).mockResolvedValueOnce(2)
+  it('cierra en un registro inmutable cada turno terminado, sin notas ni categoria medica', async () => {
+    shiftsFind.mockReturnValue(cursor([closedShift()]))
+    recordsBulkWrite.mockResolvedValue({ upsertedCount: 1 })
+
     const response = await GET(request('Bearer secreto-de-prueba'))
     const body = await response.json()
 
     expect(response.status).toBe(200)
-    expect(body.data).toMatchObject({ years: 4, deletedShifts: 3, deletedEmployees: 1 })
-    expect(deleteOne).toHaveBeenCalledTimes(1)
+    expect(body.data.closedRecords.created).toBe(1)
+    const [operations] = recordsBulkWrite.mock.calls[0] as [
+      Array<{ updateOne: { filter: { shiftId: string }; update: { $setOnInsert: Record<string, unknown> } } }>,
+    ]
+    expect(operations[0].updateOne.filter).toEqual({ shiftId: '507f1f77bcf86cd799439091' })
+    // Solo se escribe si el registro no existe: el cierre no se reescribe.
+    expect(operations[0].updateOne.update.$setOnInsert).toMatchObject({
+      shiftId: '507f1f77bcf86cd799439091',
+      businessId: 'b1',
+      employeeId: '507f1f77bcf86cd799439011',
+      startTime: new Date('2023-01-10T09:00:00.000Z'),
+      endTime: new Date('2023-01-10T17:00:00.000Z'),
+    })
+    expect(operations[0].updateOne.update.$setOnInsert).not.toHaveProperty('notes')
+    expect(operations[0].updateOne.update.$setOnInsert).not.toHaveProperty('type')
+    expect(shiftsDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('purga por el registro cerrado y deja prueba de lo que borra y de lo que conserva', async () => {
+    recordsFind.mockReturnValue(
+      cursor([
+        expiredRecord('507f1f77bcf86cd799439091', '2021-01-10T17:00:00.000Z'),
+        expiredRecord('507f1f77bcf86cd799439092', '2022-02-10T17:00:00.000Z'),
+      ]),
+    )
+    recordsDeleteMany.mockResolvedValue({ deletedCount: 2 })
+    recordsCount.mockResolvedValue(4)
+    shiftsDeleteMany.mockResolvedValue({ deletedCount: 2 })
+
+    const response = await GET(request('Bearer secreto-de-prueba'))
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(recordsDeleteMany).toHaveBeenCalledTimes(1)
+    const [recordFilter] = recordsDeleteMany.mock.calls[0] as [{ shiftId: { $in: string[] } }]
+    expect(recordFilter.shiftId.$in).toEqual([
+      '507f1f77bcf86cd799439091',
+      '507f1f77bcf86cd799439092',
+    ])
+    // El turno se va con su registro, no por una fecha del propio turno.
+    const [shiftFilter] = shiftsDeleteMany.mock.calls[0] as [{ _id: { $in: Array<{ toString(): string }> } }]
+    expect(shiftFilter._id.$in.map((id) => id.toString())).toEqual([
+      '507f1f77bcf86cd799439091',
+      '507f1f77bcf86cd799439092',
+    ])
+    expect(body.data).toMatchObject({ years: 4, deletedShifts: 2 })
+    expect(body.data.closedRecords).toMatchObject({ created: 0, purged: 2, kept: 4 })
+    expect(body.data.closedRecords.purgedSample).toEqual([
+      {
+        shiftId: '507f1f77bcf86cd799439091',
+        employeeId: '507f1f77bcf86cd799439011',
+        endTime: '2021-01-10T17:00:00.000Z',
+      },
+      {
+        shiftId: '507f1f77bcf86cd799439092',
+        employeeId: '507f1f77bcf86cd799439011',
+        endTime: '2022-02-10T17:00:00.000Z',
+      },
+    ])
+  })
+
+  it('no borra ningun turno mientras su registro siga dentro del plazo', async () => {
+    recordsFind.mockReturnValue(cursor([]))
+    recordsCount.mockResolvedValue(7)
+
+    const response = await GET(request('Bearer secreto-de-prueba'))
+    const body = await response.json()
+
+    expect(recordsDeleteMany).not.toHaveBeenCalled()
+    expect(shiftsDeleteMany).not.toHaveBeenCalled()
+    expect(body.data.closedRecords).toMatchObject({ purged: 0, kept: 7 })
+  })
+
+  it('borra las fichas anonimizadas que ya no tienen turnos', async () => {
+    employeesFind.mockReturnValue(
+      cursor([employee('aaaabbbbccccddddeeeeffff'), employee('111122223333444455556666')]),
+    )
+    shiftsCount.mockResolvedValueOnce(0).mockResolvedValueOnce(2)
+    const response = await GET(request('Bearer secreto-de-prueba'))
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.data).toMatchObject({ deletedEmployees: 1 })
+    expect(employeesDeleteOne).toHaveBeenCalledTimes(1)
   })
 
   it('respeta la ficha que aun conserva turnos dentro del plazo', async () => {
-    toArray.mockResolvedValue([employee('111122223333444455556666')])
-    countDocuments.mockResolvedValue(1)
+    employeesFind.mockReturnValue(cursor([employee('111122223333444455556666')]))
+    shiftsCount.mockResolvedValue(1)
 
     await GET(request('Bearer secreto-de-prueba'))
 
-    expect(deleteOne).not.toHaveBeenCalled()
+    expect(employeesDeleteOne).not.toHaveBeenCalled()
   })
 
   it('termina las supresiones pendientes en la misma pasada y las cuenta', async () => {

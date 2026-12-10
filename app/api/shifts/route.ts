@@ -7,7 +7,7 @@ import { t } from '@/lib/i18n/translate'
 import { buildConflictFilter } from '@/lib/shifts/conflicts'
 import { ShiftListQuerySchema, buildShiftListFilter } from '@/lib/shifts/list-query'
 import { SchedulingBusyError, withSchedulingLock } from '@/lib/shifts/scheduling-lock'
-import { shiftsForApiKey } from '@/lib/shifts/health-notes'
+import { planningShift, planningShifts } from '@/lib/shifts/health-notes'
 import { CreateShiftSchema } from '@/lib/shifts/validation'
 import { connectDB } from '@/lib/mongodb/client'
 import { Employee } from '@/lib/mongodb/models/Employee'
@@ -22,6 +22,13 @@ export async function GET(request: NextRequest) {
   const parsed = ShiftListQuerySchema.safeParse(Object.fromEntries(searchParams.entries()))
   if (!parsed.success) return apiError(t(locale, 'shifts.error.validation'), 400, parsed.error.flatten())
 
+  // Filtrar por la categoria medica seria un oraculo: el listado diria quien
+  // esta de baja aunque el campo `type` viaje enmascarado. La clave delegada no
+  // pregunta por ella.
+  if (auth.authType === 'api_key' && parsed.data.type === 'sick_leave') {
+    return apiError(t(locale, 'shifts.error.healthTypeFilter'), 400)
+  }
+
   await connectDB()
   const { page, limit } = parsed.data
   const skip = (page - 1) * limit
@@ -34,7 +41,7 @@ export async function GET(request: NextRequest) {
 
   // Las notas pueden contener datos de salud (bajas): una clave de API delegada
   // recibe los mismos turnos sin ellas; la sesion humana las sigue viendo.
-  const body = auth.authType === 'api_key' ? shiftsForApiKey(data) : data
+  const body = auth.authType === 'api_key' ? planningShifts(data) : data
 
   return apiSuccess(body, 200, { total, page, limit })
 }
@@ -89,7 +96,7 @@ export async function POST(request: NextRequest) {
     if (result.kind === 'conflict') {
       return apiError(t(locale, 'shifts.error.conflict'), 409, { conflictId: result.conflictId })
     }
-    return apiSuccess(result.shift, 201)
+    return apiSuccess(auth.authType === 'api_key' ? planningShift(result.shift) : result.shift, 201)
   } catch (error) {
     if (error instanceof SchedulingBusyError) return apiError(t(locale, 'shifts.error.busy'), 503)
     throw error

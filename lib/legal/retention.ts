@@ -3,9 +3,11 @@
  * el art. 34.9 del Estatuto de los Trabajadores, que además lo deja a disposición de
  * la persona trabajadora y de la Inspección de Trabajo.
  *
- * Pasado ese plazo se borra el turno, y con él la ficha del empleado si ya no le
- * quedan turnos, que es donde vive el nombre. La ficha ya está anonimizada desde que
- * se borró el empleado: aquí solo se va el nombre que quedaba.
+ * El plazo no se mide sobre el turno, cuyas fechas se pueden corregir, sino sobre
+ * la copia cerrada e inmutable que se guarda al terminar el turno (ver
+ * `./shift-records.ts`). Cuando esa copia vence, se borra ella y el turno del que
+ * salió: el turno puede desaparecer, el registro de jornada no se pierde antes de
+ * tiempo.
  */
 export const RETENTION_YEARS = 4
 
@@ -17,7 +19,12 @@ export function retentionCutoff(now: Date = new Date(), years: number = RETENTIO
 
 // Se mira el final del turno, no el principio: un turno nocturno que acaba después
 // del corte cuenta como dentro del plazo.
-export function expiredShiftFilter(cutoff: Date) {
+export function closedShiftFilter(now: Date = new Date()) {
+  return { endTime: { $lt: now } }
+}
+
+/** La purga mira la hora de fin congelada en el registro cerrado, no la del turno. */
+export function expiredRecordFilter(cutoff: Date) {
   return { endTime: { $lt: cutoff } }
 }
 

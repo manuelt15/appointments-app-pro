@@ -1,57 +1,91 @@
 import { describe, expect, it } from 'vitest'
-import { shiftsForApiKey, withoutHealthData } from './health-notes'
+import { DELEGATED_TYPE_FOR_HEALTH_LEAVE, planningShift, planningShifts } from './health-notes'
 
-describe('las notas de salud no salen por la clave de API', () => {
-  it('quita notes del turno y deja el resto igual', () => {
+describe('la proyeccion de planificacion de la clave de API', () => {
+  it('quita las notas y deja el resto del turno', () => {
     const shift = {
       _id: 's1',
       employeeId: 'e1',
-      type: 'sick_leave',
-      notes: 'diagnostico privado',
+      type: 'shift',
+      notes: 'cambio con Marta',
       startTime: '2026-09-13T09:00:00.000Z',
     }
 
-    const clean = withoutHealthData(shift)
+    const clean = planningShift(shift)
 
     expect(clean).not.toHaveProperty('notes')
-    expect(clean).toMatchObject({ _id: 's1', employeeId: 'e1', type: 'sick_leave' })
-    expect(JSON.stringify(clean)).not.toContain('diagnostico privado')
+    expect(clean).toMatchObject({ _id: 's1', employeeId: 'e1', type: 'shift' })
+    expect(JSON.stringify(clean)).not.toContain('cambio con Marta')
   })
 
-  it('quita tambien las notas que quedaron en el historial de correcciones', () => {
+  it('quita el historial de correcciones, que guarda las notas anteriores', () => {
     const shift = {
       _id: 's1',
       notes: 'parte medico',
       corrections: [{ at: '2026-01-01', by: 'u1', notes: 'diagnostico anterior' }],
     }
 
-    const clean = withoutHealthData(shift)
+    const clean = planningShift(shift)
 
     expect(clean).not.toHaveProperty('corrections')
     expect(JSON.stringify(clean)).not.toContain('parte medico')
     expect(JSON.stringify(clean)).not.toContain('diagnostico anterior')
   })
 
+  it('sustituye la categoria medica por una etiqueta que no se puede reescribir', () => {
+    const clean = planningShift({ _id: 's1', type: 'sick_leave' })
+
+    expect(clean.type).toBe(DELEGATED_TYPE_FOR_HEALTH_LEAVE)
+    // La etiqueta no es un tipo del esquema: CreateShiftSchema/UpdateShiftSchema la rechazan.
+    expect(DELEGATED_TYPE_FOR_HEALTH_LEAVE).not.toBe('sick_leave')
+    expect(DELEGATED_TYPE_FOR_HEALTH_LEAVE).not.toBe('time_off')
+  })
+
   it('no toca el turno original', () => {
-    const shift = { _id: 's1', notes: 'diagnostico privado', corrections: [{ notes: 'x' }] }
-    withoutHealthData(shift)
+    const shift = { _id: 's1', type: 'sick_leave', notes: 'diagnostico privado', corrections: [{ notes: 'x' }] }
+    planningShift(shift)
+    expect(shift.type).toBe('sick_leave')
     expect(shift.notes).toBe('diagnostico privado')
     expect(shift.corrections).toHaveLength(1)
   })
 
-  it('un turno sin notas se queda como estaba', () => {
-    expect(withoutHealthData({ _id: 's2', type: 'shift' })).toEqual({ _id: 's2', type: 'shift' })
+  it('abre un documento de Mongoose antes de copiarlo', () => {
+    // Un documento de Mongoose lleva campos internos propios ($__) que no
+    // pueden acabar en el JSON: se copia lo que devuelve toObject().
+    const document = {
+      $__: { internal: true },
+      _id: 's1',
+      type: 'sick_leave',
+      notes: 'parte medico',
+      toObject: () => ({ _id: 's1', type: 'sick_leave', notes: 'parte medico' }),
+    }
+
+    const clean = planningShift(document)
+
+    expect(clean).toEqual({ _id: 's1', type: DELEGATED_TYPE_FOR_HEALTH_LEAVE })
+  })
+
+  it('un turno sin nada que ocultar se queda como estaba', () => {
+    expect(planningShift({ _id: 's2', type: 'shift' })).toEqual({ _id: 's2', type: 'shift' })
   })
 
   it('un listado vacio sigue vacio', () => {
-    expect(shiftsForApiKey([])).toEqual([])
+    expect(planningShifts([])).toEqual([])
   })
 
-  it('quita las notas de todas las filas del listado', () => {
-    const rows = [{ _id: 's1', notes: 'a' }, { _id: 's2', notes: null }, { _id: 's3' }]
-    const clean = shiftsForApiKey(rows)
+  it('proyecta todas las filas del listado', () => {
+    const rows = [
+      { _id: 's1', type: 'sick_leave', notes: 'a' },
+      { _id: 's2', type: 'shift', notes: null },
+      { _id: 's3', type: 'vacation' },
+    ]
+    const clean = planningShifts(rows)
 
-    expect(clean).toEqual([{ _id: 's1' }, { _id: 's2' }, { _id: 's3' }])
+    expect(clean).toEqual([
+      { _id: 's1', type: DELEGATED_TYPE_FOR_HEALTH_LEAVE },
+      { _id: 's2', type: 'shift' },
+      { _id: 's3', type: 'vacation' },
+    ])
     expect(rows[0]).toHaveProperty('notes')
   })
 })

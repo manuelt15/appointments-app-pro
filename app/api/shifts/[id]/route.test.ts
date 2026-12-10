@@ -51,8 +51,8 @@ const request = () =>
   new NextRequest(`http://localhost/api/shifts/${SHIFT_ID}`, {
     method: 'PUT',
     body: JSON.stringify({
-      startTime: '2026-09-13T09:00:00.000Z',
-      endTime: '2026-09-13T17:00:00.000Z',
+      startTime: '2027-09-13T09:00:00.000Z',
+      endTime: '2027-09-13T17:00:00.000Z',
     }),
   })
 
@@ -74,8 +74,8 @@ describe('PUT /api/shifts/[id] con employeeId historico en mayusculas', () => {
     const initial = { employeeId: UPPER_ID }
     const current = {
       employeeId: UPPER_ID,
-      startTime: new Date('2026-09-12T09:00:00.000Z'),
-      endTime: new Date('2026-09-12T17:00:00.000Z'),
+      startTime: new Date('2027-09-12T09:00:00.000Z'),
+      endTime: new Date('2027-09-12T17:00:00.000Z'),
       __v: 0,
     }
     shiftFindOne.mockImplementationOnce(() => query(initial))
@@ -114,8 +114,8 @@ describe('PUT /api/shifts/[id] con employeeId historico en mayusculas', () => {
     const initial = { employeeId: UPPER_ID }
     const current = {
       employeeId: UPPER_ID,
-      startTime: new Date('2026-09-12T09:00:00.000Z'),
-      endTime: new Date('2026-09-12T17:00:00.000Z'),
+      startTime: new Date('2027-09-12T09:00:00.000Z'),
+      endTime: new Date('2027-09-12T17:00:00.000Z'),
       __v: 0,
     }
     shiftFindOne.mockImplementationOnce(() => query(initial))
@@ -175,6 +175,15 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
     employeeId: UPPER_ID,
     startTime: new Date('2026-01-10T09:00:00.000Z'),
     endTime: new Date('2026-01-10T17:00:00.000Z'),
+    type: 'shift',
+    notes: 'sin coche',
+    __v: 0,
+  }
+  // Un turno abierto: su hora de fin aun no ha llegado, asi que se puede mover.
+  const OPEN = {
+    employeeId: UPPER_ID,
+    startTime: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    endTime: new Date(Date.now() + 30 * 60 * 60 * 1000),
     type: 'shift',
     notes: 'sin coche',
     __v: 0,
@@ -258,7 +267,7 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
   })
 
   it('PUT guarda la version anterior con fecha, autor y motivo', async () => {
-    arm(PAST)
+    arm(OPEN)
 
     const response = await PUT(
       putBody({
@@ -280,12 +289,57 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
       by: 'u1',
       reason: 'se corrige la hora de entrada',
       employeeId: UPPER_ID,
-      startTime: PAST.startTime,
-      endTime: PAST.endTime,
+      startTime: OPEN.startTime,
+      endTime: OPEN.endTime,
       type: 'shift',
       notes: 'sin coche',
     })
     expect(update.$push.corrections.at).toBeInstanceOf(Date)
+  })
+
+  it('PUT de un turno cerrado no puede mover la hora de fin', async () => {
+    arm(PAST)
+
+    const response = await PUT(putBody({ endTime: '2026-01-10T18:00:00.000Z' }), context)
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      error: expect.stringContaining('registro de jornada'),
+    })
+    expect(shiftFindOneAndUpdate).not.toHaveBeenCalled()
+  })
+
+  it('PUT de un turno cerrado sigue corrigiendo el resto de datos con su motivo', async () => {
+    arm(PAST)
+
+    const response = await PUT(
+      putBody({ startTime: '2026-01-10T10:00:00.000Z', reason: 'entro a las 10' }),
+      context,
+    )
+
+    expect(response.status).toBe(200)
+    const update = shiftFindOneAndUpdate.mock.calls[0][1] as {
+      $set: Record<string, unknown>
+      $push: { corrections: Record<string, unknown> }
+    }
+    expect(update.$set.endTime).toEqual(PAST.endTime)
+    expect(update.$push.corrections).toMatchObject({
+      reason: 'entro a las 10',
+      startTime: PAST.startTime,
+      endTime: PAST.endTime,
+    })
+  })
+
+  it('PUT de un turno que aun no ha terminado si puede mover la hora de fin', async () => {
+    arm(OPEN)
+    const later = new Date(OPEN.endTime.getTime() + 60 * 60 * 1000).toISOString()
+
+    const response = await PUT(putBody({ endTime: later }), context)
+
+    expect(response.status).toBe(200)
+    const update = shiftFindOneAndUpdate.mock.calls[0][1] as { $set: { endTime: Date } }
+    expect(update.$set.endTime).toEqual(new Date(later))
   })
 
   it('PUT sin motivo no inventa uno', async () => {

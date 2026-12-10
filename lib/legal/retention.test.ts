@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { retentionCutoff, expiredShiftFilter, anonymizedEmployeeFilter } from './retention'
+import {
+  retentionCutoff,
+  closedShiftFilter,
+  expiredRecordFilter,
+  anonymizedEmployeeFilter,
+} from './retention'
 
 describe('retentionCutoff', () => {
   it('retrocede cuatro años por defecto', () => {
@@ -16,9 +21,14 @@ describe('retentionCutoff', () => {
 })
 
 describe('filtros de purga', () => {
-  it('borra por el final del turno, no por el principio', () => {
+  it('cierra el turno por su final, no por su principio', () => {
+    const now = new Date('2022-11-25T00:00:00Z')
+    expect(closedShiftFilter(now)).toEqual({ endTime: { $lt: now } })
+  })
+
+  it('purga por la hora de fin congelada en el registro, no por la del turno', () => {
     const cutoff = new Date('2022-11-25T00:00:00Z')
-    expect(expiredShiftFilter(cutoff)).toEqual({ endTime: { $lt: cutoff } })
+    expect(expiredRecordFilter(cutoff)).toEqual({ endTime: { $lt: cutoff } })
   })
 
   it('solo mira fichas ya anonimizadas', () => {
