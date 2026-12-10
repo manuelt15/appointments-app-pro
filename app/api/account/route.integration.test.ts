@@ -53,6 +53,7 @@ import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { ApiKey } from '@/lib/mongodb/models/ApiKey'
 import { SchedulingLock } from '@/lib/mongodb/models/SchedulingLock'
+import { emptyTestDatabase } from '@/lib/mongodb/test-database'
 
 const suite = config.throwaway ? describe : describe.skip
 
@@ -141,9 +142,21 @@ async function seed(): Promise<Seeded> {
     shift(mine._id.toString(), 'marta', 3),
     shift(theirs._id.toString(), 'elena', 4),
   ])
+  // Con `expiresAt`: el modelo la exige y sin ella la creación falla, así que
+  // la suite no llegaba a probar el borrado.
   await ApiKey.create([
-    { businessId: mine._id.toString(), name: 'Agente de Ana', keyHash: 'hash-key-a' },
-    { businessId: theirs._id.toString(), name: 'Agente de Luis', keyHash: 'hash-key-b' },
+    {
+      businessId: mine._id.toString(),
+      name: 'Agente de Ana',
+      keyHash: 'hash-key-a',
+      expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+    },
+    {
+      businessId: theirs._id.toString(),
+      name: 'Agente de Luis',
+      keyHash: 'hash-key-b',
+      expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+    },
   ])
   await SchedulingLock.create([
     { key: `${mine._id.toString()}:marta`, owner: 'owner-a', expiresAt: expires },
@@ -175,7 +188,10 @@ suite('app/api/account contra Mongo', () => {
     await connectDB()
     client = await clientPromise
     db = client.db()
-    await db.dropDatabase()
+    // Sin `dropDatabase()`: en un replica set deja la base en estado
+    // «being dropped» unos milisegundos y la creación de colecciones de
+    // Mongoose cae dentro. Ver lib/mongodb/test-database.ts.
+    await emptyTestDatabase(db)
     // Los índices se construyen en segundo plano: esperarlos evita que una
     // creación pendiente resucite una colección después del borrado.
     await Promise.all([Business.init(), Employee.init(), Shift.init(), ApiKey.init()])
@@ -183,11 +199,11 @@ suite('app/api/account contra Mongo', () => {
 
   beforeEach(async () => {
     session.cookie = ''
-    await db.dropDatabase()
+    await emptyTestDatabase(db)
   })
 
   afterAll(async () => {
-    await db.dropDatabase()
+    await emptyTestDatabase(db)
     await mongoose.disconnect()
     await client.close()
   })
@@ -718,6 +734,90 @@ suite('app/api/account contra Mongo', () => {
       expect(await Business.findById(mine._id).lean()).toBeNull()
       expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(0)
       expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    })
+  })
+
+  describe('supresión sin negocio', () => {
+    it('termina las cuentas marcadas sin negocio y no deja turnos, empleados ni claves', async () => {
+      // Dos formas de quedarse sin negocio, las dos ya marcadas (un intento
+      // anterior murió a mitad):
+      //  - una cuenta de OAuth que nunca llegó a crear negocio;
+      //  - una cuenta cuyo negocio se borró antes que ella, con turnos,
+      //    empleados, claves y candado colgando de `users.businessId`.
+      // La tarea programada tiene que cerrar las dos y no dejar ni una fila.
+      const orphanBusinessId = new ObjectId().toHexString()
+      const expires = new Date(Date.now() + 60_000)
+      await db.collection('users').insertMany([
+        {
+          _id: new ObjectId(OWNER_ID),
+          name: 'Ana',
+          email: 'ana@example.com',
+          onboardingWithoutBusiness: true,
+          deletionStartedAt: new Date(),
+        },
+        {
+          _id: new ObjectId(OTHER_ID),
+          name: 'Luis',
+          email: 'luis@example.com',
+          businessId: orphanBusinessId,
+          deletionStartedAt: new Date(),
+        },
+      ])
+      await db.collection('accounts').insertMany([
+        { userId: new ObjectId(OWNER_ID), provider: 'google', providerAccountId: 'google-ana' },
+        { userId: new ObjectId(OTHER_ID), provider: 'google', providerAccountId: 'google-luis' },
+      ])
+      await db.collection('sessions').insertMany([
+        { userId: new ObjectId(OWNER_ID), sessionToken: 'session-ana', expires },
+        { userId: new ObjectId(OTHER_ID), sessionToken: 'session-luis', expires },
+      ])
+      await Employee.create([
+        { businessId: orphanBusinessId, fullName: 'Marta', color: '#6366f1' },
+        { businessId: orphanBusinessId, fullName: 'Pablo', color: '#6366f1' },
+      ])
+      const shift = (day: number) => ({
+        businessId: orphanBusinessId,
+        employeeId: 'marta',
+        startTime: new Date(`2026-10-${String(day).padStart(2, '0')}T09:00:00.000Z`),
+        endTime: new Date(`2026-10-${String(day).padStart(2, '0')}T17:00:00.000Z`),
+        type: 'shift',
+      })
+      await Shift.create([shift(1), shift(2), shift(3)])
+      await ApiKey.create([
+        {
+          businessId: orphanBusinessId,
+          name: 'Agente de Luis',
+          keyHash: 'hash-key-orphan',
+          expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+        },
+      ])
+      await SchedulingLock.create([
+        { key: `${orphanBusinessId}:marta`, owner: 'owner-luis', expiresAt: expires },
+      ])
+
+      const run = await finishPendingDeletions()
+
+      // Las dos se han cerrado; ninguna queda pendiente de revisión.
+      expect(run.completed.sort()).toEqual([OWNER_ID, OTHER_ID].sort())
+      expect(run.pending).toEqual([])
+
+      // No sobrevive ninguna de las dos identidades ni sus vías de acceso.
+      expect(
+        await db.collection('users').countDocuments({
+          _id: { $in: [new ObjectId(OWNER_ID), new ObjectId(OTHER_ID)] },
+        }),
+      ).toBe(0)
+      expect(await db.collection('accounts').countDocuments({})).toBe(0)
+      expect(await db.collection('sessions').countDocuments({})).toBe(0)
+
+      // Y de la cuenta cuyo negocio ya no estaba no queda ni un hijo huérfano:
+      // ni turnos, ni empleados, ni claves, ni candados.
+      expect(await Employee.countDocuments({ businessId: orphanBusinessId })).toBe(0)
+      expect(await Shift.countDocuments({ businessId: orphanBusinessId })).toBe(0)
+      expect(await ApiKey.countDocuments({ businessId: orphanBusinessId })).toBe(0)
+      expect(
+        await SchedulingLock.countDocuments({ key: new RegExp(`^${orphanBusinessId}:`) }),
+      ).toBe(0)
     })
   })
 

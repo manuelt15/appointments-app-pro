@@ -27,6 +27,7 @@ vi.mock('@/auth', () => ({ auth: vi.fn(async () => null) }))
 
 import { Business } from '@/lib/mongodb/models/Business'
 import { ApiKey } from '@/lib/mongodb/models/ApiKey'
+import { emptyTestDatabase } from '@/lib/mongodb/test-database'
 
 type ResolveRoute = (request: NextRequest) => Promise<unknown>
 
@@ -52,16 +53,19 @@ suite('resolveAuth con API key contra Mongo', () => {
     const { connectDB, clientPromise } = await import('@/lib/mongodb/client')
     await connectDB()
     client = await clientPromise
-    await client.db().dropDatabase()
+    // Sin `dropDatabase()`: en un replica set deja la base en estado
+    // «being dropped» unos milisegundos y la creación de colecciones de
+    // Mongoose cae dentro. Ver lib/mongodb/test-database.ts.
+    await emptyTestDatabase(client.db())
     await Promise.all([Business.init(), ApiKey.init()])
   })
 
   beforeEach(async () => {
-    await client.db().dropDatabase()
+    await emptyTestDatabase(client.db())
   })
 
   afterAll(async () => {
-    await client.db().dropDatabase()
+    await emptyTestDatabase(client.db())
     await mongoose.disconnect()
     await client.close()
   })
@@ -86,6 +90,10 @@ suite('resolveAuth con API key contra Mongo', () => {
       businessId: business._id.toString(),
       name: 'Agente de Ana',
       keyHash: createHash('sha256').update(RAW_KEY).digest('hex'),
+      // El modelo exige fecha de caducidad y `resolveAuth` rechaza una clave sin
+      // ella: una fixture sin `expiresAt` no siembra una clave viva, siembra una
+      // que no autentica nunca.
+      expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
     })
     return business
   }
