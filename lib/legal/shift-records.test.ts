@@ -21,7 +21,9 @@ type Record_ = {
   closedAt: Date
 }
 
-function matches(row: Record_, filter: Record<string, any>) {
+type Filter = { endTime?: { $lt?: Date }; shiftId?: { $in?: string[] } }
+
+function matches(row: Record_, filter: Filter) {
   if (filter.endTime?.$lt && !(row.endTime.getTime() < filter.endTime.$lt.getTime())) return false
   if (filter.shiftId?.$in && !filter.shiftId.$in.includes(row.shiftId)) return false
   return true
@@ -30,7 +32,7 @@ function matches(row: Record_, filter: Record<string, any>) {
 /** Coleccion en memoria con la misma forma que usa la purga real. */
 function fakeRecords() {
   const rows: Record_[] = []
-  const deleteMany = vi.fn(async (filter: Record<string, any>) => {
+  const deleteMany = vi.fn(async (filter: Filter) => {
     let deletedCount = 0
     for (let index = rows.length - 1; index >= 0; index -= 1) {
       if (matches(rows[index], filter)) {
@@ -55,7 +57,7 @@ function fakeRecords() {
       }
       return { upsertedCount }
     },
-    find: (filter: Record<string, any>) => {
+    find: (filter: Filter) => {
       const cursor = {
         sort: () => cursor,
         toArray: async () => rows.filter((row) => matches(row, filter)).map((row) => ({ ...row })),
