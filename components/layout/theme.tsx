@@ -10,9 +10,10 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 const THEME_SCRIPT = `(function(){var d=document.documentElement,m=matchMedia('(prefers-color-scheme: dark)');function a(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='light'&&t!=='dark')t='system';d.dataset.theme=t;d.classList.toggle('dark',t==='dark'||(t==='system'&&m.matches))}a();m.addEventListener('change',a)})()`
 
 // Executable only in the server HTML; on the client React would warn about rendering a <script>.
-export function ThemeScript() {
+export function ThemeScript({ nonce }: { nonce?: string }) {
   return (
     <script
+      nonce={nonce}
       type={typeof window === 'undefined' ? 'text/javascript' : 'text/plain'}
       suppressHydrationWarning
       dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
