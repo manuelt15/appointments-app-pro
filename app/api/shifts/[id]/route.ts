@@ -7,6 +7,7 @@ import { t } from '@/lib/i18n/translate'
 import { buildConflictFilter } from '@/lib/shifts/conflicts'
 import { SchedulingBusyError, withSchedulingLock } from '@/lib/shifts/scheduling-lock'
 import { canonicalEmployeeId, isValidTimeRange, UpdateShiftSchema } from '@/lib/shifts/validation'
+import { withoutHealthData } from '@/lib/shifts/health-notes'
 import { connectDB } from '@/lib/mongodb/client'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
@@ -34,7 +35,9 @@ export async function GET(request: NextRequest, ctx: RouteContext<'/api/shifts/[
   await connectDB()
   const shift = await Shift.findOne({ _id: id, businessId: auth.businessId }).lean()
   if (!shift) return apiError(t(locale, 'shifts.error.notFound'), 404)
-  return apiSuccess(shift)
+  // Mismo criterio que el listado: la clave de API planifica sin leer las notas,
+  // que pueden ser datos de salud.
+  return apiSuccess(auth.authType === 'api_key' ? withoutHealthData(shift) : shift)
 }
 
 export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[id]'>) {
@@ -55,6 +58,8 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
   if (!initial) return apiError(t(locale, 'shifts.error.notFound'), 404)
 
   const lockEmployeeId = parsed.data.employeeId ?? canonicalEmployeeId(initial.employeeId)
+  // El motivo no es un campo del turno: se guarda con la version anterior.
+  const { reason, ...changes } = parsed.data
 
   try {
     const result = await withSchedulingLock(auth.businessId, lockEmployeeId, async (lease, session) => {
@@ -93,7 +98,22 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
       const shift = await Shift.findOneAndUpdate(
         { _id: id, businessId: auth.businessId, __v: current.__v },
         {
-          $set: { ...parsed.data, employeeId: canonicalId, startTime, endTime },
+          $set: { ...changes, employeeId: canonicalId, startTime, endTime },
+          // La version anterior no se pierde: queda con su fecha, quien la cambio
+          // y, si el cliente lo manda, el motivo. Asi una correccion del registro
+          // de jornada se puede reconstruir.
+          $push: {
+            corrections: {
+              at: new Date(),
+              by: auth.userId ?? auth.authType,
+              ...(reason ? { reason } : {}),
+              employeeId: current.employeeId,
+              startTime: current.startTime,
+              endTime: current.endTime,
+              type: current.type,
+              notes: current.notes,
+            },
+          },
           $inc: { __v: 1 },
         },
         { new: true, session }
@@ -133,6 +153,12 @@ export async function DELETE(request: NextRequest, ctx: RouteContext<'/api/shift
       const current = await Shift.findOne({ _id: id, businessId: auth.businessId }).session(session)
       if (!current) return { kind: 'notFound' as const }
 
+      // El registro de jornada se conserva cuatro años (art. 34.9 del Estatuto de
+      // los Trabajadores, y asi lo dice el aviso de privacidad): un turno que ya
+      // termino no se borra a mano. Lo purga el cron de retencion cuando vence su
+      // plazo, y las correcciones se hacen con PUT, que guarda la version anterior.
+      if (new Date(current.endTime).getTime() < Date.now()) return { kind: 'pastLocked' as const }
+
       await lease.assertOwned()
       const deleted = await Shift.deleteOne(
         { _id: id, businessId: auth.businessId, __v: current.__v },
@@ -143,6 +169,7 @@ export async function DELETE(request: NextRequest, ctx: RouteContext<'/api/shift
 
     if (result.kind === 'notFound') return apiError(t(locale, 'shifts.error.notFound'), 404)
     if (result.kind === 'stale') return apiError(t(locale, 'shifts.error.stale'), 409)
+    if (result.kind === 'pastLocked') return apiError(t(locale, 'shifts.error.pastLocked'), 409)
     return apiSuccess({ deleted: true })
   } catch (error) {
     if (error instanceof SchedulingBusyError) return apiError(t(locale, 'shifts.error.busy'), 503)

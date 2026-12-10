@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { resolveAuth } from '@/lib/api/auth'
 
-const { employeeFindOne, shiftFindOne, shiftFindOneAndUpdate, lockMocks, sessionMocks } = vi.hoisted(() => {
+const { employeeFindOne, shiftFindOne, shiftFindOneAndUpdate, shiftDeleteOne, lockMocks, sessionMocks } = vi.hoisted(() => {
   const sessionMocks = { withTransaction: vi.fn(), endSession: vi.fn() }
   const lockMocks = {
     init: vi.fn(),
@@ -15,6 +15,7 @@ const { employeeFindOne, shiftFindOne, shiftFindOneAndUpdate, lockMocks, session
     employeeFindOne: vi.fn(),
     shiftFindOne: vi.fn(),
     shiftFindOneAndUpdate: vi.fn(),
+    shiftDeleteOne: vi.fn(),
     lockMocks,
     sessionMocks,
   }
@@ -29,6 +30,7 @@ vi.mock('@/lib/mongodb/models/Shift', () => {
   ;(FakeShift as unknown as { findOne: typeof shiftFindOne }).findOne = shiftFindOne
   ;(FakeShift as unknown as { findOneAndUpdate: typeof shiftFindOneAndUpdate }).findOneAndUpdate =
     shiftFindOneAndUpdate
+  ;(FakeShift as unknown as { deleteOne: typeof shiftDeleteOne }).deleteOne = shiftDeleteOne
   return { Shift: FakeShift }
 })
 
@@ -165,6 +167,157 @@ describe('app/api/shifts/[id] con un id o un cuerpo que no valen', () => {
       error: 'El cuerpo de la petición no es un JSON válido',
     })
     expect(shiftFindOne).not.toHaveBeenCalled()
+  })
+})
+
+describe('registro de jornada: no se borra a mano y cada correccion deja la version anterior', () => {
+  const PAST = {
+    employeeId: UPPER_ID,
+    startTime: new Date('2026-01-10T09:00:00.000Z'),
+    endTime: new Date('2026-01-10T17:00:00.000Z'),
+    type: 'shift',
+    notes: 'sin coche',
+    __v: 0,
+  }
+  const futureShift = () => ({
+    employeeId: UPPER_ID,
+    startTime: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    endTime: new Date(Date.now() + 30 * 60 * 60 * 1000),
+    type: 'shift',
+    __v: 0,
+  })
+
+  const deleteRequest = () =>
+    new NextRequest(`http://localhost/api/shifts/${SHIFT_ID}`, { method: 'DELETE' })
+
+  const putBody = (body: Record<string, unknown>) =>
+    new NextRequest(`http://localhost/api/shifts/${SHIFT_ID}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    })
+
+  /** Primera consulta (solo employeeId), consulta dentro del candado y solape. */
+  function arm(current: unknown) {
+    shiftFindOne.mockImplementationOnce(() => query({ employeeId: UPPER_ID }))
+    shiftFindOne.mockImplementation((filter: { startTime?: unknown }) =>
+      'startTime' in filter ? query(null) : query(current)
+    )
+  }
+
+  beforeEach(() => {
+    vi.mocked(resolveAuth).mockReset()
+    vi.mocked(resolveAuth).mockResolvedValue({ businessId: 'b1', userId: 'u1', authType: 'session' })
+    employeeFindOne.mockReset()
+    shiftFindOne.mockReset()
+    shiftFindOneAndUpdate.mockReset()
+    shiftDeleteOne.mockReset()
+    lockMocks.init.mockReset()
+    lockMocks.findOneAndUpdate.mockReset()
+    lockMocks.updateOne.mockReset()
+    lockMocks.deleteOne.mockReset()
+    lockMocks.db.startSession.mockReset()
+    sessionMocks.withTransaction.mockReset()
+    sessionMocks.endSession.mockReset()
+
+    employeeFindOne.mockImplementation(() => query({ _id: { toString: () => LOWER_ID } }))
+    shiftFindOneAndUpdate.mockImplementation(async (_filter, update) => ({
+      _id: SHIFT_ID,
+      ...(update as { $set: Record<string, unknown> }).$set,
+    }))
+    shiftDeleteOne.mockResolvedValue({ deletedCount: 1 })
+
+    lockMocks.init.mockResolvedValue(undefined)
+    lockMocks.findOneAndUpdate.mockImplementation(async (filter: { key: string }) => ({ key: filter.key }))
+    lockMocks.updateOne.mockResolvedValue({ matchedCount: 1 })
+    lockMocks.deleteOne.mockResolvedValue({ deletedCount: 1 })
+    lockMocks.db.startSession.mockResolvedValue(sessionMocks)
+    sessionMocks.withTransaction.mockImplementation(async (operation: () => unknown) => operation())
+    sessionMocks.endSession.mockResolvedValue(undefined)
+  })
+
+  it('DELETE de un turno ya terminado responde 409 y no toca la base', async () => {
+    arm(PAST)
+
+    const response = await DELETE(deleteRequest(), context)
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      error: expect.stringContaining('cuatro años'),
+    })
+    expect(shiftDeleteOne).not.toHaveBeenCalled()
+  })
+
+  it('DELETE de un turno que aun no ha terminado sigue borrando', async () => {
+    arm(futureShift())
+
+    const response = await DELETE(deleteRequest(), context)
+
+    expect(response.status).toBe(200)
+    expect(shiftDeleteOne).toHaveBeenCalledTimes(1)
+  })
+
+  it('PUT guarda la version anterior con fecha, autor y motivo', async () => {
+    arm(PAST)
+
+    const response = await PUT(
+      putBody({
+        startTime: '2026-01-10T10:00:00.000Z',
+        endTime: '2026-01-10T18:00:00.000Z',
+        reason: '  se corrige la hora de entrada  ',
+      }),
+      context,
+    )
+
+    expect(response.status).toBe(200)
+    const update = shiftFindOneAndUpdate.mock.calls[0][1] as {
+      $set: Record<string, unknown>
+      $push: { corrections: Record<string, unknown> }
+    }
+    // El motivo no es un campo del turno: viaja con la version anterior.
+    expect(update.$set).not.toHaveProperty('reason')
+    expect(update.$push.corrections).toMatchObject({
+      by: 'u1',
+      reason: 'se corrige la hora de entrada',
+      employeeId: UPPER_ID,
+      startTime: PAST.startTime,
+      endTime: PAST.endTime,
+      type: 'shift',
+      notes: 'sin coche',
+    })
+    expect(update.$push.corrections.at).toBeInstanceOf(Date)
+  })
+
+  it('PUT sin motivo no inventa uno', async () => {
+    arm(PAST)
+
+    await PUT(putBody({ notes: 'cambio con Marta' }), context)
+
+    const update = shiftFindOneAndUpdate.mock.calls[0][1] as {
+      $push: { corrections: Record<string, unknown> }
+    }
+    expect(update.$push.corrections).not.toHaveProperty('reason')
+    expect(update.$push.corrections).toMatchObject({ notes: 'sin coche', by: 'u1' })
+  })
+
+  it('la clave de API recibe el detalle sin las notas de salud', async () => {
+    vi.mocked(resolveAuth).mockResolvedValue({ businessId: 'b1', authType: 'api_key' })
+    shiftFindOne.mockReturnValue({ lean: async () => PAST })
+
+    const response = await GET(getRequest(), context)
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.data).not.toHaveProperty('notes')
+    expect(JSON.stringify(body)).not.toContain('sin coche')
+  })
+
+  it('la sesion humana sigue viendo las notas', async () => {
+    shiftFindOne.mockReturnValue({ lean: async () => PAST })
+
+    const body = await (await GET(getRequest(), context)).json()
+
+    expect(body.data.notes).toBe('sin coche')
   })
 })
 

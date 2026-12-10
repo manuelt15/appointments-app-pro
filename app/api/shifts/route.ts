@@ -7,6 +7,7 @@ import { t } from '@/lib/i18n/translate'
 import { buildConflictFilter } from '@/lib/shifts/conflicts'
 import { ShiftListQuerySchema, buildShiftListFilter } from '@/lib/shifts/list-query'
 import { SchedulingBusyError, withSchedulingLock } from '@/lib/shifts/scheduling-lock'
+import { shiftsForApiKey } from '@/lib/shifts/health-notes'
 import { CreateShiftSchema } from '@/lib/shifts/validation'
 import { connectDB } from '@/lib/mongodb/client'
 import { Employee } from '@/lib/mongodb/models/Employee'
@@ -31,7 +32,11 @@ export async function GET(request: NextRequest) {
     Shift.countDocuments(filter),
   ])
 
-  return apiSuccess(data, 200, { total, page, limit })
+  // Las notas pueden contener datos de salud (bajas): una clave de API delegada
+  // recibe los mismos turnos sin ellas; la sesion humana las sigue viendo.
+  const body = auth.authType === 'api_key' ? shiftsForApiKey(data) : data
+
+  return apiSuccess(body, 200, { total, page, limit })
 }
 
 export async function POST(request: NextRequest) {

@@ -283,8 +283,8 @@ export const en: typeof es = {
   'privacy.draftBody':
     'The text is written, but nobody with legal training has reviewed it yet and the brackets ([RESPONSABLE LEGAL], [NIF], [DIRECCIÓN] and [EMAIL DE CONTACTO]) are still empty. Two steps before opening the service to the public: fill in those four values and get a legal review. Until then, treat this page as a draft.',
   'privacy.healthBody':
-    '**Health data.** The sick_leave shift type reveals that an employee is on sick leave, which is health data under GDPR art. 9. Legal basis: GDPR art. 9.2.b, carrying out the controller obligations and exercising its rights in the field of employment law, because the business needs to know who cannot cover a shift. Only the business account the employee belongs to can see it, it is shared with nobody else, and no clinical detail is stored: no diagnosis, no medical certificate, no length beyond the dates of the shift.',
-  'privacy.lastUpdated': 'Last updated: 25 November 2026.',
+    '**Health data.** The sick_leave shift type reveals that an employee is on sick leave, which is health data under GDPR art. 9. Legal basis: GDPR art. 9.2.b, carrying out the controller obligations and exercising its rights in the field of employment law, because the business needs to know who cannot cover a shift. Only the business account the employee belongs to can see it. The application does not ask for a medical certificate or diagnosis: the notes field is free text written by the business, and API keys used for planning receive the shifts without those notes.',
+  'privacy.lastUpdated': 'Last updated: 10 December 2026.',
   'privacy.backPrefix': 'Back to ',
   'privacy.backLink': 'sign in',
   'privacy.backSuffix': '.',
@@ -534,6 +534,8 @@ export const en: typeof es = {
   'shifts.error.endAfterStart': 'End time must be after start time',
   'shifts.error.saveFailed': 'Failed to save shift',
   'shifts.error.deleteFailed': 'Failed to delete shift',
+  'shifts.error.pastLocked':
+    'Shifts that have already ended make up the working-time record and are kept for four years: they cannot be deleted. They can be corrected.',
   'shifts.error.employeeNotFound': 'Employee not found',
   'shifts.error.notFound': 'Not found',
   'shifts.error.conflict': 'This employee already has a shift in that range',

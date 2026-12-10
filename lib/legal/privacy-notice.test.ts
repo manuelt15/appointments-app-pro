@@ -40,4 +40,25 @@ describe('aviso de privacidad: lo que de verdad borra la cuenta', () => {
       'if the account is deleted, the working-time record is deleted with it',
     )
   })
+
+  it('avisa de que las claves de API planifican sin las notas de salud', () => {
+    // Lo que hace app/api/shifts: la clave delegada recibe el turno sin `notes`.
+    // El aviso no puede decir que el dato de salud solo lo ve la cuenta.
+    expect(es['privacy.healthBody']).toContain('claves de API que se usan para planificar reciben los turnos sin esas notas')
+    expect(en['privacy.healthBody']).toContain('API keys used for planning receive the shifts without those notes')
+    expect(es['privacy.healthBody']).not.toContain('no se comparte con nadie más')
+  })
+
+  it('los cuatro huecos del responsable siguen visibles y no hay una direccion inventada', () => {
+    // Este caso documenta el bloqueo, no lo arregla: la razon social, el NIF, la
+    // direccion y el correo de contacto solo los tiene Manuel. Mientras falten,
+    // la pagina se publica como borrador (privacy.draftTitle) y el test impide
+    // rellenar tres de cuatro o inventarse un correo sin darse cuenta.
+    const placeholders = ['[RESPONSABLE LEGAL]', '[NIF]', '[DIRECCIÓN]', '[EMAIL DE CONTACTO]']
+    for (const dictionary of [es, en]) {
+      const notice = [dictionary['privacy.controllerBody'], dictionary['privacy.rightsBody']].join('\n')
+      for (const placeholder of placeholders) expect(notice).toContain(placeholder)
+      expect(notice).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/)
+    }
+  })
 })
