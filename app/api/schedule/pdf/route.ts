@@ -9,6 +9,7 @@ import { Shift } from '@/lib/mongodb/models/Shift'
 import { buildSchedulePdf } from '@/lib/schedule/pdf'
 import { getLocale, t } from '@/lib/i18n'
 import { toPlainEmployee, toPlainShift } from '@/lib/schedule/serialize'
+import { planningShift } from '@/lib/shifts/health-notes'
 import { buildEmployeeWeeks, resolveWeekStart, weekEnd } from '@/lib/schedule/week'
 
 export async function GET(request: NextRequest) {
@@ -33,9 +34,15 @@ export async function GET(request: NextRequest) {
     }).lean(),
   ])
 
+  // Una clave delegada pide el cuadrante para planificar, y el PDF rotula la
+  // baja: la misma proyeccion que el resto de respuestas delegadas.
+  const plainShifts = shifts.map((shift) =>
+    toPlainShift(auth.authType === 'api_key' ? planningShift(shift) : shift)
+  )
+
   const weeks = buildEmployeeWeeks(
     employees.map(toPlainEmployee),
-    shifts.map(toPlainShift),
+    plainShifts,
     weekStart,
     timeZone,
     locale

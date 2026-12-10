@@ -14,6 +14,7 @@ import {
   sendEmail,
 } from '@/lib/schedule/email'
 import { toPlainEmployee, toPlainShift } from '@/lib/schedule/serialize'
+import { planningShift } from '@/lib/shifts/health-notes'
 import { buildEmployeeWeeks, resolveWeekStart, weekEnd } from '@/lib/schedule/week'
 
 export async function POST(request: NextRequest) {
@@ -41,9 +42,14 @@ export async function POST(request: NextRequest) {
     }).lean(),
   ])
 
+  // Mismo criterio que en el PDF: una clave delegada no recibe la categoria medica.
+  const plainShifts = shifts.map((shift) =>
+    toPlainShift(auth.authType === 'api_key' ? planningShift(shift) : shift)
+  )
+
   const weeks = buildEmployeeWeeks(
     employees.map(toPlainEmployee),
-    shifts.map(toPlainShift),
+    plainShifts,
     weekStart,
     timeZone,
     locale
