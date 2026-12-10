@@ -54,6 +54,7 @@ import { Shift } from '@/lib/mongodb/models/Shift'
 import { ApiKey } from '@/lib/mongodb/models/ApiKey'
 import { SchedulingLock } from '@/lib/mongodb/models/SchedulingLock'
 import { emptyTestDatabase } from '@/lib/mongodb/test-database'
+import { SHIFT_RECORDS_COLLECTION, type ShiftRecordFields } from '@/lib/legal/shift-records'
 
 const suite = config.throwaway ? describe : describe.skip
 
@@ -310,6 +311,27 @@ suite('app/api/account contra Mongo', () => {
     expect(await db.collection('users').countDocuments({ _id: new ObjectId(OTHER_ID) })).toBe(1)
     expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OTHER_ID) })).toBe(1)
     expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OTHER_ID) })).toBe(1)
+  })
+
+  it('purga el registro cerrado aunque el turno original ya no exista, sin tocar el de otro negocio', async () => {
+    const { mine, theirs } = await seed()
+    await signIn(OWNER_ID)
+    const records = db.collection<ShiftRecordFields>(SHIFT_RECORDS_COLLECTION)
+    const closedRecord = (businessId: string) => ({
+      businessId,
+      shiftId: new ObjectId().toHexString(),
+      employeeId: new ObjectId().toHexString(),
+      startTime: new Date('2026-10-01T09:00:00Z'),
+      endTime: new Date('2026-10-01T17:00:00Z'),
+      closedAt: new Date('2026-10-01T18:00:00Z'),
+    })
+    const myRecord = closedRecord(mine._id.toString())
+    const theirRecord = closedRecord(theirs._id.toString())
+    await records.insertMany([myRecord, theirRecord])
+
+    expect((await removeAccount(deleteRequest(mine.name))).status).toBe(200)
+    expect(await records.countDocuments({ businessId: myRecord.businessId })).toBe(0)
+    expect(await records.findOne({ shiftId: theirRecord.shiftId })).toMatchObject(theirRecord)
   })
 
   it('sin negocio pero con datos colgando lo deja todo a cero y borra la cuenta', async () => {

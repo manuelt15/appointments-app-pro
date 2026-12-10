@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { es } from '@/lib/i18n/dictionaries/es'
 import { en } from '@/lib/i18n/dictionaries/en'
 
+const CONTACT = '**manueltorres1512@gmail.com**'
+
 // El aviso prometía «todos los datos» y a la vez decía que los turnos se
 // conservan cuatro años. El borrado de cuenta se los lleva, así que el texto
 // tiene que contar lo que hace el código, sin plazos inventados.
@@ -28,8 +30,8 @@ describe('aviso de privacidad: lo que de verdad borra la cuenta', () => {
   })
 
   it('mantiene el correo de contacto para el resto de derechos', () => {
-    expect(es['privacy.rightsBody']).toContain('**[EMAIL DE CONTACTO]**')
-    expect(en['privacy.rightsBody']).toContain('**[EMAIL DE CONTACTO]**')
+    expect(es['privacy.rightsBody']).toContain(CONTACT)
+    expect(en['privacy.rightsBody']).toContain(CONTACT)
   })
 
   it('no promete turnos conservados cuando la cuenta se borra', () => {
@@ -49,16 +51,27 @@ describe('aviso de privacidad: lo que de verdad borra la cuenta', () => {
     expect(es['privacy.healthBody']).not.toContain('no se comparte con nadie más')
   })
 
-  it('los cuatro huecos del responsable siguen visibles y no hay una direccion inventada', () => {
-    // Este caso documenta el bloqueo, no lo arregla: la razon social, el NIF, la
-    // direccion y el correo de contacto solo los tiene Manuel. Mientras falten,
-    // la pagina se publica como borrador (privacy.draftTitle) y el test impide
-    // rellenar tres de cuatro o inventarse un correo sin darse cuenta.
-    const placeholders = ['[RESPONSABLE LEGAL]', '[NIF]', '[DIRECCIÓN]', '[EMAIL DE CONTACTO]']
+  it('identifica al responsable en ambos idiomas y solo deja pendiente la revisión jurídica', () => {
+    for (const [dictionary, location, review] of [
+      [es, 'Madrid, España', 'revisión jurídica'],
+      [en, 'Madrid, Spain', 'legal review'],
+    ] as const) {
+      const controller = dictionary['privacy.controllerBody']
+      expect(controller).toContain('**Manuel Torres**')
+      expect(controller).toContain(location)
+      expect(controller).toContain(CONTACT)
+      expect(controller).not.toMatch(/\[|NIF|tax ID/)
+      expect(dictionary['privacy.draftTitle']).toMatch(new RegExp(review, 'i'))
+      expect(dictionary['privacy.draftBody']).not.toMatch(/\[|corchetes|brackets/)
+    }
+  })
+
+  it('describe el alta solo a través de Google y GitHub', () => {
     for (const dictionary of [es, en]) {
-      const notice = [dictionary['privacy.controllerBody'], dictionary['privacy.rightsBody']].join('\n')
-      for (const placeholder of placeholders) expect(notice).toContain(placeholder)
-      expect(notice).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/)
+      const notice = dictionary['privacy.dataAccount']
+      expect(notice).toContain('Google')
+      expect(notice).toContain('GitHub')
+      expect(notice).not.toMatch(/contraseña|password/i)
     }
   })
 })

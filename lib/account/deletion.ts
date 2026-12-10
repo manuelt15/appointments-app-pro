@@ -5,6 +5,7 @@ import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { ApiKey } from '@/lib/mongodb/models/ApiKey'
 import { SchedulingLock } from '@/lib/mongodb/models/SchedulingLock'
+import { SHIFT_RECORDS_COLLECTION } from '@/lib/legal/shift-records'
 import { accountId, type UserAccountState } from './user-record'
 
 /**
@@ -165,6 +166,11 @@ export async function purgeAccountRecords(target: PurgeTarget): Promise<Deletion
   await SchedulingLock.deleteMany(lockFilter(businessId))
 
   counts.shifts = (await Shift.deleteMany({ businessId })).deletedCount
+  // El registro de jornada vive fuera del turno a propósito (sobrevive al turno
+  // para cumplir el plazo de conservación), así que se borra aquí a mano: el
+  // aviso promete que al borrar la cuenta no queda copia de nada.
+  const db = (await clientPromise).db()
+  await db.collection(SHIFT_RECORDS_COLLECTION).deleteMany({ businessId })
   counts.employees = (await Employee.deleteMany({ businessId })).deletedCount
   if (businessObjectId) {
     await Business.deleteOne({ _id: businessObjectId, ownerId: userId })

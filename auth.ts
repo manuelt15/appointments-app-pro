@@ -1,10 +1,8 @@
 import NextAuth, { type Session } from 'next-auth'
 import Google from 'next-auth/providers/google'
 import GitHub from 'next-auth/providers/github'
-import Credentials from 'next-auth/providers/credentials'
 import { MongoDBAdapter } from '@auth/mongodb-adapter'
 import { clientPromise } from '@/lib/mongodb/client'
-import { authorizeWithPassword } from '@/lib/auth/credentials'
 import { consumePrivacyConsent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth-consent'
 import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists } from '@/lib/auth/session-user'
 import { authConfig } from './auth.config'
@@ -47,9 +45,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // session, every route that requires one answers 401 and (main)/layout.tsx
     // sends the browser to the login page. See lib/auth/session-user.ts.
     async jwt(params) {
-      const previousOAuthUser = params.user && params.account && params.account.provider !== 'credentials'
-        ? (await readCurrentSession())?.user
-        : undefined
+      const previousOAuthUser = params.user && params.account ? (await readCurrentSession())?.user : undefined
       return jwtWithExistenceCheck(params, previousOAuthUser)
     },
     // Compone la sesión de auth.config.ts y añade la antigüedad de la entrada,
@@ -59,14 +55,5 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
     Google({ checks: ['pkce', 'state'] }),
     GitHub({ checks: ['pkce', 'state'] }),
-    Credentials({
-      credentials: {
-        email: { label: 'Email', type: 'email' },
-        password: { label: 'Password', type: 'password' },
-      },
-      async authorize(credentials, request) {
-        return authorizeWithPassword(credentials, request.headers)
-      },
-    }),
   ],
 })

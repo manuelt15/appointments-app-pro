@@ -55,12 +55,11 @@ describe('alta OAuth', () => {
     expect(mocks.insertOne).not.toHaveBeenCalled()
   })
 
-  it('mantiene el acceso de cuentas existentes y de credenciales', async () => {
+  it('mantiene el acceso de cuentas existentes', async () => {
     mocks.findAccount.mockResolvedValueOnce({ _id: 'account-fixture' })
     mocks.findUser.mockResolvedValueOnce({ _id: 'user-fixture' })
     expect(await signIn()).toBe(true)
     expect(await signIn()).toBe(true)
-    expect(await signIn({ provider: 'credentials', providerAccountId: 'ana@example.test', type: 'credentials' })).toBe(true)
     expect(mocks.insertOne).not.toHaveBeenCalled()
   })
 

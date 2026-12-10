@@ -267,11 +267,11 @@ export const es = {
     'Este aviso explica, en lenguaje claro, qué datos personales trata esta aplicación, con qué finalidad, durante cuánto tiempo y a quién llegan. Cubre las cuentas de negocio del servicio y los empleados cuyos datos gestionan esas cuentas.',
   'privacy.controllerTitle': 'Quién es el responsable del tratamiento',
   'privacy.controllerBody':
-    'El responsable del tratamiento es **[RESPONSABLE LEGAL]**, con NIF **[NIF]** y domicilio en **[DIRECCIÓN]**, España. Para cualquier cuestión sobre este aviso o sobre tus datos: **[EMAIL DE CONTACTO]**.',
+    'El responsable del tratamiento es **Manuel Torres**, con domicilio en Madrid, España. Para cualquier cuestión sobre este aviso o sobre tus datos: **manueltorres1512@gmail.com**.',
   'privacy.dataTitle': 'Qué datos tratamos y para qué',
   'privacy.dataIntro': 'Solo tratamos los datos que el servicio necesita para funcionar.',
   'privacy.dataAccount':
-    '**Tu cuenta de negocio.** Cuando creas una cuenta tratamos tu nombre, tu correo electrónico y la contraseña que eliges, que se guarda solo como un hash irreversible, además del nombre y la zona horaria de tu negocio. Finalidad: crear la cuenta, darte acceso y vincular el calendario a tu negocio. Base jurídica: el contrato contigo (art. 6.1.b del RGPD).',
+    '**Tu cuenta de negocio.** Cuando creas una cuenta tratamos tu nombre y tu correo electrónico, que nos llegan de Google o GitHub al entrar con ellos, además del nombre y la zona horaria de tu negocio. Finalidad: crear la cuenta, darte acceso y vincular el calendario a tu negocio. Base jurídica: el contrato contigo (art. 6.1.b del RGPD).',
   'privacy.dataEmployees':
     '**Los datos de tus empleados.** Cuando añades un empleado al calendario tratamos su nombre completo y, de forma opcional, su correo electrónico, su teléfono, su fecha de nacimiento y su fecha de alta, junto con los turnos y las ausencias que tenga asignados: fechas, horas, tipo de ausencia y las notas que añadas. Finalidad: construir y mostrar el calendario de trabajo; el cumpleaños se marca en el calendario cada año. Base jurídica: el interés legítimo del negocio en organizar la planificación de su personal (art. 6.1.f del RGPD). Si gestionas una cuenta de negocio, informar a tus empleados y tener un motivo válido para añadirlos es responsabilidad tuya. Los datos de salud se tratan aparte: los explica el apartado de datos de salud, al final de este aviso.',
   'privacy.retentionTitle': 'Cuánto tiempo lo guardamos',
@@ -282,14 +282,14 @@ export const es = {
     'Los datos se guardan con los proveedores necesarios para prestar el servicio: **Vercel** (alojamiento de la aplicación), **MongoDB Atlas** (base de datos) y **Resend** (envío de correos, cuando esté configurado). Si entras con Google o GitHub, ese proveedor participa en identificarte. Son proveedores establecidos fuera de España, y la garantía de sus transferencias internacionales se detalla en la revisión legal. No vendemos datos personales, no los compartimos con fines publicitarios y no usamos analítica ni rastreadores de marketing.',
   'privacy.rightsTitle': 'Tus derechos',
   'privacy.rightsBody':
-    'Tienes derecho a acceder a tus datos, rectificarlos, suprimirlos, limitar su tratamiento, oponerte a él y solicitar su portabilidad. Para suprimir tu cuenta, usa **Borrar cuenta** en Ajustes: se borran el negocio, sus empleados, sus turnos (también los históricos) y las claves de API, y la sesión se cierra en todos los dispositivos. No se puede deshacer y no hay forma de recuperarlo después, así que si necesitas conservar el registro de jornada, descarga la copia en PDF antes. Para cualquier otro derecho, escribe a **[EMAIL DE CONTACTO]**; se responde por correo electrónico, normalmente en el plazo de un mes. Los empleados que aparecen en un calendario pueden usar la misma dirección.',
+    'Tienes derecho a acceder a tus datos, rectificarlos, suprimirlos, limitar su tratamiento, oponerte a él y solicitar su portabilidad. Para suprimir tu cuenta, usa **Borrar cuenta** en Ajustes: se borran el negocio, sus empleados, sus turnos (también los históricos), el registro de jornada y las claves de API, y la sesión se cierra en todos los dispositivos. No se puede deshacer y no hay forma de recuperarlo después, así que si necesitas conservar el registro de jornada, descarga la copia en PDF antes. Para cualquier otro derecho, escribe a **manueltorres1512@gmail.com**; se responde por correo electrónico, normalmente en el plazo de un mes. Los empleados que aparecen en un calendario pueden usar la misma dirección.',
   'privacy.complaintTitle': 'Reclamación ante la AEPD',
   'privacy.complaintPrefix':
     'Si crees que tus datos no se han tratado correctamente, puedes presentar una reclamación ante la Agencia Española de Protección de Datos (AEPD) en ',
   'privacy.complaintSuffix': '.',
-  'privacy.draftTitle': 'Faltan los datos del responsable y la revisión legal',
+  'privacy.draftTitle': 'Falta la revisión jurídica',
   'privacy.draftBody':
-    'El texto está escrito, pero nadie con formación jurídica lo ha revisado todavía y los corchetes ([RESPONSABLE LEGAL], [NIF], [DIRECCIÓN] y [EMAIL DE CONTACTO]) siguen sin rellenar. Los dos pasos antes de abrir el servicio al público: sustituir esos cuatro valores y pasar una revisión legal. Hasta entonces, trata esta página como un borrador.',
+    'El texto está escrito y el responsable identificado, pero nadie con formación jurídica lo ha revisado todavía. Antes de abrir el servicio al público hay que pasar esa revisión. Hasta entonces, trata esta página como un borrador.',
   'privacy.healthBody':
     '**Datos de salud.** El tipo de turno sick_leave revela que un empleado está de baja por enfermedad, y eso son datos de salud según el art. 9 del RGPD. Base jurídica: el art. 9.2.b del RGPD, cumplir las obligaciones y ejercer los derechos del responsable en el ámbito del Derecho laboral, porque el negocio necesita saber quién no puede cubrir un turno. Solo lo ve la cuenta de negocio a la que pertenece el empleado. La aplicación no pide parte médico ni diagnóstico: el campo de notas es texto libre que escribe el negocio, y las claves de API que se usan para planificar reciben los turnos sin esas notas.',
   'privacy.lastUpdated': 'Última actualización: 10 de diciembre de 2026.',

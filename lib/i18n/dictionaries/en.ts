@@ -260,11 +260,11 @@ export const en: typeof es = {
     'This notice explains, in plain language, what personal data this application handles, for what purpose, for how long and who it reaches. It covers the business accounts of the service and the employees whose data those accounts manage.',
   'privacy.controllerTitle': 'Who is the data controller',
   'privacy.controllerBody':
-    'The data controller is **[RESPONSABLE LEGAL]**, tax ID **[NIF]**, with its address at **[DIRECCIÓN]**, Spain. For any question about this notice or about your data: **[EMAIL DE CONTACTO]**.',
+    'The data controller is **Manuel Torres**, with its address in Madrid, Spain. For any question about this notice or about your data: **manueltorres1512@gmail.com**.',
   'privacy.dataTitle': 'What data we process and why',
   'privacy.dataIntro': 'We only process the data the service needs to work.',
   'privacy.dataAccount':
-    '**Your business account.** When you create an account we process your name, your email address and the password you choose, stored only as an irreversible hash, plus the name and time zone of your business. Purpose: to create the account, sign you in and link the schedule to your business. Legal basis: the contract with you (GDPR art. 6.1.b).',
+    '**Your business account.** When you create an account we process your name and your email address, which come from Google or GitHub when you sign in with them, plus the name and time zone of your business. Purpose: to create the account, sign you in and link the schedule to your business. Legal basis: the contract with you (GDPR art. 6.1.b).',
   'privacy.dataEmployees':
     '**Your employees\' data.** When you add an employee to the schedule we process their full name and, optionally, their email address, phone number, birthday and start date, together with the shifts and absences assigned to them: dates, times, type of absence and any notes you add. Purpose: to build and show the work schedule; the birthday is marked on the schedule every year. Legal basis: the legitimate interest of the business in organizing its staff schedule (GDPR art. 6.1.f). If you manage a business account, informing your employees and having a valid reason to add them is your responsibility. One of the absence types marks the absence as a sick leave; that data is explained in the health-data section at the end of this notice.',
   'privacy.retentionTitle': 'How long we keep it',
@@ -275,14 +275,14 @@ export const en: typeof es = {
     'The data is stored with the providers needed to run the service: **Vercel** (application hosting), **MongoDB Atlas** (database) and **Resend** (sending email, once configured). If you sign in with Google or GitHub, that provider takes part in identifying you. All of them are established outside Spain, and the guarantee for their international transfers is detailed in the legal review. We do not sell personal data, we do not share it for advertising, and we do not use analytics or marketing trackers.',
   'privacy.rightsTitle': 'Your rights',
   'privacy.rightsBody':
-    'You have the right to access your data, rectify it, delete it, restrict its processing, object to it and request its portability. To delete your account, use **Delete account** in Settings: the business, its employees, its shifts (including past shifts) and the API keys are deleted, and the session is closed on every device. It cannot be undone and there is no way to recover it afterwards, so if you need to keep the working-time record, download the PDF copy first. For any other right, write to **[EMAIL DE CONTACTO]**; we answer by email, normally within a month. Employees who appear in a schedule can use the same address.',
+    'You have the right to access your data, rectify it, delete it, restrict its processing, object to it and request its portability. To delete your account, use **Delete account** in Settings: the business, its employees, its shifts (including past shifts), the working-time record and the API keys are deleted, and the session is closed on every device. It cannot be undone and there is no way to recover it afterwards, so if you need to keep the working-time record, download the PDF copy first. For any other right, write to **manueltorres1512@gmail.com**; we answer by email, normally within a month. Employees who appear in a schedule can use the same address.',
   'privacy.complaintTitle': 'Complaint to the AEPD',
   'privacy.complaintPrefix':
     'If you believe your data has not been handled correctly, you can file a complaint with the Spanish data protection authority, the Agencia Española de Protección de Datos (AEPD), at ',
   'privacy.complaintSuffix': '.',
-  'privacy.draftTitle': 'The controller details and the legal review are still missing',
+  'privacy.draftTitle': 'The legal review is still pending',
   'privacy.draftBody':
-    'The text is written, but nobody with legal training has reviewed it yet and the brackets ([RESPONSABLE LEGAL], [NIF], [DIRECCIÓN] and [EMAIL DE CONTACTO]) are still empty. Two steps before opening the service to the public: fill in those four values and get a legal review. Until then, treat this page as a draft.',
+    'The text is written and the controller is identified, but nobody with legal training has reviewed it yet. That review has to happen before the service opens to the public. Until then, treat this page as a draft.',
   'privacy.healthBody':
     '**Health data.** The sick_leave shift type reveals that an employee is on sick leave, which is health data under GDPR art. 9. Legal basis: GDPR art. 9.2.b, carrying out the controller obligations and exercising its rights in the field of employment law, because the business needs to know who cannot cover a shift. Only the business account the employee belongs to can see it. The application does not ask for a medical certificate or diagnosis: the notes field is free text written by the business, and API keys used for planning receive the shifts without those notes.',
   'privacy.lastUpdated': 'Last updated: 10 December 2026.',
