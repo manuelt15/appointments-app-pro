@@ -5,6 +5,11 @@ import { clientPromise } from '@/lib/mongodb/client'
 type JwtParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['jwt']>>[0]
 type SessionParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['session']>>[0]
 
+export function hasRecentAuthentication(authAt: unknown): boolean {
+  const now = Date.now()
+  return typeof authAt === 'number' && authAt <= now && now - authAt <= 10 * 60 * 1000
+}
+
 /**
  * ¿Sigue existiendo la cuenta de acceso?
  *
@@ -51,13 +56,17 @@ export async function userStillExists(userId: string): Promise<boolean> {
  * a través de `app/api/session/expired`, que borra la cookie muerta (un
  * componente de servidor no puede hacerlo y el proxy la resucitaría).
  */
-export async function jwtWithExistenceCheck({ token, user, account }: JwtParams) {
+export async function jwtWithExistenceCheck(
+  { token, user, account }: JwtParams,
+  previousOAuthUser?: { id: string; authAt?: number },
+) {
   if (user) {
     token.id = user.id
-    // Sello de entrada: la antigüedad de la sesión se mide desde aquí y no se
-    // refresca en cada petición. Es lo que permite exigir una sesión reciente
-    // antes de un borrado irreversible (app/api/account/route.ts).
-    token.authAt = Date.now()
+    // Una vuelta OAuth sobre la misma cuenta puede ser una vinculación, no
+    // una autenticación nueva. Auth.js entrega `user` en los dos casos.
+    token.authAt = previousOAuthUser && previousOAuthUser.id === user.id
+      ? previousOAuthUser.authAt
+      : Date.now()
   }
   // Only present at sign-in; kept in the token so the UI can say how the user signed in.
   if (account) token.provider = account.provider

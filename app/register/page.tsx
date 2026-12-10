@@ -15,12 +15,16 @@ export default function RegisterPage() {
     setConsent(checked)
     // The OAuth callback runs as its own server request and cannot see this
     // checkbox, so the acceptance travels in a short-lived cookie.
-    void fetch('/api/privacy-consent', { method: checked ? 'POST' : 'DELETE' }).catch(() => {})
+    if (!checked) void fetch('/api/privacy-consent', { method: 'DELETE' }).catch(() => {})
   }
 
   async function ensureConsentCookie() {
     try {
-      const response = await fetch('/api/privacy-consent', { method: 'POST' })
+      const response = await fetch('/api/privacy-consent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ accepted: consent }),
+      })
       if (!response.ok) throw new Error('Consent not saved')
       return true
     } catch {

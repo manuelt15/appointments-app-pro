@@ -259,6 +259,18 @@ describe('DELETE /api/account', () => {
     expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
   })
 
+  it('termina la supresión de un alta que nunca llegó a crear un negocio', async () => {
+    findOneReturns(null)
+    mocks.usersFindOne.mockResolvedValue({ onboardingWithoutBusiness: true })
+    const response = await DELETE(deleteRequest({}))
+    expect(await response.json()).toMatchObject({ success: true })
+    const [guard] = mocks.usersUpdateOne.mock.calls[0]
+    expect(guard.businessId).toEqual({ $exists: false })
+    expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId: new ObjectId(OWNER) })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+  })
+
   it('con el negocio borrado a mano y sin businessId anotado no termina: queda pendiente', async () => {
     // El negocio se borró a mano, o un intento anterior se quedó a medias entre
     // el negocio y la cuenta, y la cuenta no guarda su identificador. Sin él no

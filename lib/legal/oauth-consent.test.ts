@@ -1,5 +1,6 @@
 import { ObjectId } from 'mongodb'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { issuePrivacyConsent } from './privacy-consent'
 import { PRIVACY_CONSENT_COOKIE, PRIVACY_NOTICE_VERSION } from './privacy'
 import { PRIVACY_ACCEPT_PATH, createUserEvent, enforcePrivacyAtSignUp } from './oauth-consent'
 import type { SignInParams } from './oauth-consent'
@@ -29,6 +30,9 @@ vi.mock('@/lib/mongodb/client', () => ({
 
 const userId = new ObjectId().toHexString()
 
+beforeEach(() => vi.stubEnv('AUTH_SECRET', 'fixture-privacy-signing-key'))
+afterEach(() => vi.unstubAllEnvs())
+
 const googleAccount = {
   provider: 'google',
   providerAccountId: 'google-sub-1',
@@ -49,7 +53,7 @@ describe('events.createUser', () => {
   })
 
   it('guarda la fecha y la version cuando el usuario acepto el aviso', async () => {
-    mocks.get.mockReturnValue({ name: PRIVACY_CONSENT_COOKIE, value: '1' })
+    mocks.get.mockReturnValue({ name: PRIVACY_CONSENT_COOKIE, value: issuePrivacyConsent() })
 
     await createUserEvent({ user: { id: userId, email: 'ana@example.com' } })
 
@@ -77,7 +81,7 @@ describe('events.createUser', () => {
   })
 
   it('no escribe si el adaptador no entrega id de usuario', async () => {
-    mocks.get.mockReturnValue({ name: PRIVACY_CONSENT_COOKIE, value: '1' })
+    mocks.get.mockReturnValue({ name: PRIVACY_CONSENT_COOKIE, value: issuePrivacyConsent() })
 
     await createUserEvent({ user: { email: 'ana@example.com' } })
 
@@ -140,7 +144,7 @@ describe('callbacks.signIn', () => {
   })
 
   it('tras aceptar, la cuenta nueva se crea y guarda privacyAcceptedAt y privacyVersion', async () => {
-    mocks.get.mockReturnValue({ name: PRIVACY_CONSENT_COOKIE, value: '1' })
+    mocks.get.mockReturnValue({ name: PRIVACY_CONSENT_COOKIE, value: issuePrivacyConsent() })
     mocks.updateOne.mockResolvedValue({ matchedCount: 1 })
 
     expect(await enforcePrivacyAtSignUp(signInParams(googleAccount))).toBe(true)

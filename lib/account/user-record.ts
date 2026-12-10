@@ -25,21 +25,22 @@ export function accountId(id: string): ObjectId | string {
   return ObjectId.isValid(id) ? new ObjectId(id) : id
 }
 
-/** El negocio que la cuenta tiene anotado, si lo tiene. */
-export async function userBusinessId(userId: string): Promise<string | null> {
-  const client = await clientPromise
-  const user = await client
-    .db()
-    .collection<{ _id: ObjectId | string; businessId?: string }>('users')
-    .findOne({ _id: accountId(userId) }, { projection: { businessId: 1 } })
-  return user?.businessId ?? null
+export type UserAccountState = {
+  _id: ObjectId | string
+  businessId?: string
+  onboardingWithoutBusiness?: boolean
+  deletionStartedAt?: Date
 }
 
-/** Anota en la cuenta el negocio que acaba de crearse a su nombre. */
-export async function linkUserToBusiness(userId: string, businessId: string): Promise<void> {
+export async function userAccountState(userId: string) {
   const client = await clientPromise
-  await client
-    .db()
-    .collection<{ _id: ObjectId | string }>('users')
-    .updateOne({ _id: accountId(userId) }, { $set: { businessId } })
+  return client.db().collection<UserAccountState>('users').findOne(
+    { _id: accountId(userId) },
+    { projection: { businessId: 1, onboardingWithoutBusiness: 1 } },
+  )
+}
+
+/** El negocio que la cuenta tiene anotado, si lo tiene. */
+export async function userBusinessId(userId: string): Promise<string | null> {
+  return (await userAccountState(userId))?.businessId ?? null
 }

@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
+import { Types, type ClientSession } from 'mongoose'
 import { auth } from '@/auth'
 import { apiSuccess, apiError } from '@/lib/api/response'
 import { readJson } from '@/lib/api/json'
 import { isValidTimeZone } from '@/lib/datetime/timezone'
 import { connectDB } from '@/lib/mongodb/client'
 import { Business } from '@/lib/mongodb/models/Business'
-import { linkUserToBusiness, userBusinessId } from '@/lib/account/user-record'
 import { slugify } from '@/lib/utils'
 
 const CreateSchema = z.object({
@@ -24,39 +24,44 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return apiError('Validation error', 400, parsed.error.flatten())
 
   await connectDB()
-  const existing = await Business.findOne({ ownerId: session.user.id })
-  if (existing) return apiError('Business already exists', 409)
+  const ownerId = session.user.id
+  if (!Types.ObjectId.isValid(ownerId)) return apiError('Unauthorized', 401)
+  const _id = new Types.ObjectId(ownerId)
+  return Business.db.transaction(async (mongoSession: ClientSession) => {
+    const existing = await Business.findOne({ ownerId }).session(mongoSession)
+    if (existing) return apiSuccess(existing)
 
-  // Una cuenta huérfana (users.businessId apunta a datos cuyo negocio ya no
-  // existe) no puede crear otro negocio: al hacerlo pisaría el puntero y los
-  // empleados, turnos y claves del anterior quedarían sin nadie que los
-  // alcance, ni siquiera el borrado de cuenta que existe para purgarlos. La
-  // zona privada ya trata ese estado como terminal (solo ofrece borrar la
-  // cuenta), así que aquí se corta en vez de dejar que la API lo salte.
-  const orphanBusinessId = await userBusinessId(session.user.id)
-  if (orphanBusinessId) {
-    return apiError(
-      'This account still has records from a previous business. Delete the account to clear them before creating a new one.',
-      409,
-      { reason: 'orphan-records' },
+    const users = Business.db.collection('users')
+    const businessId = new Types.ObjectId()
+    // La fila del dueño es la reserva exclusiva. Al competir, Mongo reintenta
+    // la transacción y el perdedor lee el negocio ya confirmado. Tampoco se
+    // publica una ficha sin puntero si falla la escritura o gana el borrado.
+    const reserved = await users.updateOne(
+      { _id, businessId: { $exists: false }, deletionStartedAt: { $exists: false } },
+      { $set: { businessId: businessId.toHexString() }, $unset: { onboardingWithoutBusiness: '' } },
+      { session: mongoSession },
     )
-  }
+    if (!reserved.matchedCount) {
+      const active = await users.findOne({ _id, deletionStartedAt: { $exists: false } }, { session: mongoSession })
+      if (!active) return apiError('Unauthorized', 401)
+      return apiError(
+        'This account still has records from a previous business. Delete the account to clear them before creating a new one.',
+        409,
+        { reason: 'orphan-records' },
+      )
+    }
 
-  const baseSlug = slugify(parsed.data.name)
-  const count = await Business.countDocuments({ slug: new RegExp(`^${baseSlug}`) })
-  const slug = count === 0 ? baseSlug : `${baseSlug}-${count}`
+    const baseSlug = slugify(parsed.data.name)
+    const count = await Business.countDocuments({ slug: new RegExp(`^${baseSlug}`) }).session(mongoSession)
+    const slug = count === 0 ? baseSlug : `${baseSlug}-${count}`
+    const [business] = await Business.create([{
+      _id: businessId,
+      ownerId,
+      name: parsed.data.name,
+      timezone: parsed.data.timezone,
+      slug,
+    }], { session: mongoSession })
 
-  const business = await Business.create({
-    ownerId: session.user.id,
-    name: parsed.data.name,
-    timezone: parsed.data.timezone,
-    slug,
+    return apiSuccess(business, 201)
   })
-
-  // La cuenta guarda el identificador del negocio (`users.businessId`, ver
-  // lib/account/user-record.ts): es lo que permite borrar empleados, turnos y
-  // claves aunque el documento del negocio desaparezca antes que la cuenta.
-  await linkUserToBusiness(session.user.id, business._id.toString())
-
-  return apiSuccess(business, 201)
 }

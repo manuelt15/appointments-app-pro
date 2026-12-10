@@ -1,5 +1,7 @@
 # Pendientes — Shift App
 
+- **Auditoría AUTH del 2026-12-10: no integrar todavía.** [Handover](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-auth.md). Repetir `npm test` con el árbol MCP instalado y el build Turbopack con fuentes accesibles. Decisión de Manuel pendiente para `t_fca44dca` (proveedor de correo o retirar el alta por contraseña, con política para cuentas existentes).
+
 - **Revisar el icono en Vercel en el próximo despliegue (anotado el 2026-12-05).** El panel de
   Vercel mostraba el triángulo por defecto: no había `/favicon.ico` (404) y la portada redirige a
   `/login`, así que Vercel no llegaba al `icon.svg`. En `07f2bb7` se añadió `app/favicon.ico`

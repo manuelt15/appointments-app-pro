@@ -11,9 +11,18 @@ export function AcceptPrivacyForm() {
   const { t } = useLocale()
   const [consent, setConsent] = useState(false)
 
+  function handleConsentChange(checked: boolean) {
+    setConsent(checked)
+    if (!checked) void fetch('/api/privacy-consent', { method: 'DELETE' }).catch(() => {})
+  }
+
   async function ensureConsentCookie() {
     try {
-      const response = await fetch('/api/privacy-consent', { method: 'POST' })
+      const response = await fetch('/api/privacy-consent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ accepted: consent }),
+      })
       if (!response.ok) throw new Error('Consent not saved')
       return true
     } catch {
@@ -28,7 +37,7 @@ export function AcceptPrivacyForm() {
       subtitle={t('auth.acceptPrivacy.subtitle')}
       footer={<>{t('auth.acceptPrivacy.footerPrefix')}<Link href="/privacy" target="_blank" className="text-link underline-offset-4 can-hover:hover:underline">{t('auth.acceptPrivacy.footerLink')}</Link>{t('auth.acceptPrivacy.footerSuffix')}</>}
     >
-      <PrivacyConsent checked={consent} onChange={setConsent} />
+      <PrivacyConsent checked={consent} onChange={handleConsentChange} />
       <OAuthButtons
         callbackUrl="/home"
         disabled={!consent}
