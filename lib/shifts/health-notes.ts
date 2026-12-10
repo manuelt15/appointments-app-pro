@@ -13,16 +13,19 @@
  * no en produccion. Se quitan las claves del objeto, no se ponen a `undefined`:
  * el JSON que recibe el asistente no debe llevar ni los campos.
  *
- * La categoria medica se sustituye por `unavailable`, una etiqueta que los
- * esquemas de escritura (CreateShiftSchema/UpdateShiftSchema) no aceptan, asi
- * que el asistente no puede devolverla como si fuera un tipo real ni convertir
- * la baja en otra categoria. La sesion humana de la cuenta de negocio lo sigue
- * viendo todo.
+ * La categoria se sustituye por `unavailable` en **todo lo que no es un turno de
+ * trabajo**: asi una baja, unas vacaciones o un permiso son indistinguibles
+ * entre si. Si solo se renombrara `sick_leave`, el mapeo seria uno a uno y la
+ * clave sabria igualmente quien esta de baja, que es el dato que la ley protege.
+ * Ademas, `unavailable` no lo aceptan los esquemas de escritura
+ * (CreateShiftSchema/UpdateShiftSchema), asi que el asistente no puede
+ * devolverlo como si fuera un tipo real ni convertir la baja en otra categoria.
+ * La sesion humana de la cuenta de negocio lo sigue viendo todo.
  */
 export const DELEGATED_TYPE_FOR_HEALTH_LEAVE = 'unavailable'
 
-/** El tipo real que no sale nunca por una clave delegada. */
-const HEALTH_LEAVE_TYPE = 'sick_leave'
+/** El unico tipo que una clave delegada distingue: la persona trabaja. */
+const WORKING_TYPE = 'shift'
 
 function toPlain(row: object): Record<string, unknown> {
   // Un documento de Mongoose (la respuesta del PUT/POST sale asi) hay que
@@ -36,7 +39,7 @@ export function planningShift(row: object): Record<string, unknown> {
   const copy = toPlain(row)
   delete copy.notes
   delete copy.corrections
-  if (copy.type === HEALTH_LEAVE_TYPE) copy.type = DELEGATED_TYPE_FOR_HEALTH_LEAVE
+  if (copy.type !== WORKING_TYPE) copy.type = DELEGATED_TYPE_FOR_HEALTH_LEAVE
   return copy
 }
 

@@ -41,6 +41,25 @@ describe('la proyeccion de planificacion de la clave de API', () => {
     expect(DELEGATED_TYPE_FOR_HEALTH_LEAVE).not.toBe('time_off')
   })
 
+  it('no deja distinguir una baja de unas vacaciones ni de un permiso', () => {
+    // Si solo se renombrara `sick_leave`, el mapeo seria uno a uno y la clave
+    // sabria igualmente quien esta de baja. Vacaciones, baja y permiso salen
+    // iguales: se ve que la persona no trabaja, no el motivo.
+    const leave = planningShift({ _id: 's1', type: 'sick_leave' })
+    const vacation = planningShift({ _id: 's2', type: 'vacation' })
+    const timeOff = planningShift({ _id: 's3', type: 'time_off' })
+
+    expect(leave.type).toBe(DELEGATED_TYPE_FOR_HEALTH_LEAVE)
+    expect(vacation.type).toBe(DELEGATED_TYPE_FOR_HEALTH_LEAVE)
+    expect(timeOff.type).toBe(DELEGATED_TYPE_FOR_HEALTH_LEAVE)
+  })
+
+  it('deja intacto un turno de trabajo', () => {
+    const working = planningShift({ _id: 's4', type: 'shift' })
+
+    expect(working.type).toBe('shift')
+  })
+
   it('no toca el turno original', () => {
     const shift = { _id: 's1', type: 'sick_leave', notes: 'diagnostico privado', corrections: [{ notes: 'x' }] }
     planningShift(shift)
@@ -84,7 +103,7 @@ describe('la proyeccion de planificacion de la clave de API', () => {
     expect(clean).toEqual([
       { _id: 's1', type: DELEGATED_TYPE_FOR_HEALTH_LEAVE },
       { _id: 's2', type: 'shift' },
-      { _id: 's3', type: 'vacation' },
+      { _id: 's3', type: DELEGATED_TYPE_FOR_HEALTH_LEAVE },
     ])
     expect(rows[0]).toHaveProperty('notes')
   })

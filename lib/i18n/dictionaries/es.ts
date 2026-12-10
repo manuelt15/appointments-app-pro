@@ -515,6 +515,7 @@ export const es = {
   'shifts.type.vacation': 'Vacaciones',
   'shifts.type.sick_leave': 'Baja por enfermedad',
   'shifts.type.time_off': 'Asuntos propios',
+  'shifts.type.unavailable': 'No disponible',
   'shifts.type.shiftOption': 'Turno de trabajo',
   'shifts.modal.editTitle': 'Editar turno',
   'shifts.modal.newTitle': 'Nuevo turno',
@@ -548,7 +549,7 @@ export const es = {
   'shifts.error.pastLocked':
     'Los turnos que ya han terminado forman el registro de jornada y se conservan cuatro años: no se pueden borrar. Se pueden corregir.',
   'shifts.error.closed':
-    'El turno ya ha terminado: su hora de fin forma parte del registro de jornada y no se puede cambiar. El resto de datos se corrigen con su motivo.',
+    'El turno ya ha terminado: su hora de fin forma parte del registro de jornada. Para cambiarla escribe el motivo de la corrección; queda registrada y el plazo de conservación no se mueve.',
   'shifts.error.healthTypeFilter': 'La clave de API no puede filtrar por ese tipo de turno',
   'shifts.error.employeeNotFound': 'Empleado no encontrado',
   'shifts.error.notFound': 'No encontrado',

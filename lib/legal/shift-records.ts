@@ -1,4 +1,4 @@
-import type { Collection, Document } from 'mongodb'
+import { ObjectId, type Collection, type Document } from 'mongodb'
 import { closedShiftFilter, expiredRecordFilter } from './retention'
 
 /**
@@ -102,6 +102,39 @@ export async function snapshotClosedShifts(
     created += (await records.bulkWrite(batch)).upsertedCount
   }
   return created
+}
+
+/**
+ * Barre los registros cuyo negocio ya no existe.
+ *
+ * Cierra la carrera entre la supresión de una cuenta y este cierre de turnos: si
+ * la cuenta se borra entre la lectura de turnos y la escritura, el registro se
+ * recrea y se quedaría para siempre, porque la purga por fecha solo mira los que
+ * han vencido. Se llama al final de la misma pasada, así que lo que se cuele se
+ * va antes de que la pasada termine. También limpia los que deje una supresión
+ * interrumpida.
+ */
+export async function purgeOrphanRecords(
+  records: Collection<Document>,
+  businesses: Collection<Document>,
+): Promise<number> {
+  const known = (await records.distinct('businessId')) as string[]
+  if (known.length === 0) return 0
+
+  const objectIds = known.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id))
+  const alive = new Set(
+    (await businesses.find({ _id: { $in: objectIds } }, { projection: { _id: 1 } }).toArray()).map(
+      (business) => String(business._id),
+    ),
+  )
+  const orphans = known.filter((id) => !alive.has(id))
+  if (orphans.length === 0) return 0
+
+  let deleted = 0
+  for (const batch of chunk(orphans, WRITE_BATCH_SIZE)) {
+    deleted += (await records.deleteMany({ businessId: { $in: batch } })).deletedCount
+  }
+  return deleted
 }
 
 /**

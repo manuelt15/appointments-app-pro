@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { resolveAuth } from '@/lib/api/auth'
 import { apiSuccess, apiError } from '@/lib/api/response'
 import { CoverageQuerySchema, buildCoverageFilter } from '@/lib/shifts/availability'
+import { planningShift } from '@/lib/shifts/health-notes'
 import { connectDB } from '@/lib/mongodb/client'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
@@ -35,13 +36,18 @@ export async function GET(request: NextRequest) {
       startTime: shift.startTime,
       endTime: shift.endTime,
     })),
+    // La misma proyeccion que el resto: una clave delegada ve quien no esta
+    // disponible, nunca por que. El MCP consume esta ruta.
     away: shifts
       .filter((shift) => shift.type !== 'shift')
-      .map((shift) => ({
-        shiftId: shift._id.toString(),
-        employeeId: shift.employeeId,
-        employeeName: employeeMap[shift.employeeId]?.fullName,
-        type: shift.type,
-      })),
+      .map((shift) => {
+        const planned = planningShift(shift)
+        return {
+          shiftId: shift._id.toString(),
+          employeeId: shift.employeeId,
+          employeeName: employeeMap[shift.employeeId]?.fullName,
+          type: planned.type,
+        }
+      }),
   })
 }

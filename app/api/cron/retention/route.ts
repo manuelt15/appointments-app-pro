@@ -13,6 +13,7 @@ import {
   SHIFT_RECORDS_COLLECTION,
   chunk,
   purgeExpiredRecords,
+  purgeOrphanRecords,
   snapshotClosedShifts,
 } from '@/lib/legal/shift-records'
 
@@ -43,6 +44,7 @@ export async function GET(request: NextRequest) {
   const shifts = db.collection('shifts')
   const records = db.collection(SHIFT_RECORDS_COLLECTION)
   const employees = db.collection('employees')
+  const businesses = db.collection('businesses')
 
   const cutoff = retentionCutoff()
 
@@ -52,6 +54,9 @@ export async function GET(request: NextRequest) {
   // 2. Se purga por la hora de fin congelada en esa copia.
   const purged = await purgeExpiredRecords(records, cutoff)
   const keptRecords = await records.countDocuments({ endTime: { $gte: cutoff } })
+
+  // 2b. Lo que el paso 1 acaba de recrear de una cuenta ya borrada se va aquí.
+  const orphanRecordsPurged = await purgeOrphanRecords(records, businesses)
 
   // 3. El turno se va con su registro. Si el turno ya no existe (se borró antes),
   //    no pasa nada: el registro sigue siendo lo que manda para la retención.
@@ -68,7 +73,8 @@ export async function GET(request: NextRequest) {
   // Prueba de la pasada: queda en la respuesta y en el log, sin leer logs a mano.
   console.log(
     `[retention] corte ${cutoff.toISOString()}: ${closedRecordsCreated} registros cerrados creados, ` +
-      `${purged.length} purgados, ${keptRecords} conservados, ${deletedShifts} turnos borrados`,
+      `${purged.length} purgados, ${keptRecords} conservados, ${deletedShifts} turnos borrados, ` +
+      `${orphanRecordsPurged} registros de negocios borrados`,
   )
 
   // La ficha anonimizada se queda mientras tenga turnos, porque el historial sigue
@@ -101,6 +107,7 @@ export async function GET(request: NextRequest) {
       created: closedRecordsCreated,
       purged: purged.length,
       kept: keptRecords,
+      orphanBusinesses: orphanRecordsPurged,
       purgedSample: purged.slice(0, EVIDENCE_LIMIT).map((record) => ({
         shiftId: record.shiftId,
         employeeId: record.employeeId,

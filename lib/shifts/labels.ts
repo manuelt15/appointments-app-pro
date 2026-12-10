@@ -12,6 +12,15 @@ export const SHIFT_TYPE_KEYS: Record<ShiftType, TranslationKey> = {
   time_off: 'shifts.type.time_off',
 }
 
-export function shiftTypeKey(type: ShiftType): TranslationKey {
-  return SHIFT_TYPE_KEYS[type]
+/**
+ * Una clave delegada solo distingue si alguien trabaja o no, asi que puede
+ * llegar un tipo que no existe en el modelo. Sin esta salida, la etiqueta seria
+ * `undefined` y el PDF del cuadrante reventaria al pintarla.
+ */
+const DELEGATED_UNAVAILABLE = 'unavailable'
+
+export function shiftTypeKey(type: string): TranslationKey {
+  if (type === DELEGATED_UNAVAILABLE) return 'shifts.type.unavailable'
+  const key = SHIFT_TYPE_KEYS[type as ShiftType]
+  return key ?? 'shifts.type.unavailable'
 }

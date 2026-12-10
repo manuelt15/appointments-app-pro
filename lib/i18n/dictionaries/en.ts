@@ -508,6 +508,7 @@ export const en: typeof es = {
   'shifts.type.vacation': 'Vacation',
   'shifts.type.sick_leave': 'Sick leave',
   'shifts.type.time_off': 'Time off',
+  'shifts.type.unavailable': 'Unavailable',
   'shifts.type.shiftOption': 'Working shift',
   'shifts.modal.editTitle': 'Edit shift',
   'shifts.modal.newTitle': 'New shift',
@@ -540,7 +541,7 @@ export const en: typeof es = {
   'shifts.error.pastLocked':
     'Shifts that have already ended make up the working-time record and are kept for four years: they cannot be deleted. They can be corrected.',
   'shifts.error.closed':
-    'This shift has already ended: its end time is part of the working-time record and cannot change. The rest of the details can be corrected with a reason.',
+    'This shift has already ended: its end time is part of the working-time record. To change it, write the reason for the correction; it is recorded and the retention period does not move.',
   'shifts.error.healthTypeFilter': 'The API key cannot filter by that shift type',
   'shifts.error.employeeNotFound': 'Employee not found',
   'shifts.error.notFound': 'Not found',

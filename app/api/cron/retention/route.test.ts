@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { ObjectId } from 'mongodb'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
@@ -11,6 +12,8 @@ const recordsDeleteMany = vi.fn()
 const recordsCount = vi.fn()
 const employeesFind = vi.fn()
 const employeesDeleteOne = vi.fn()
+const recordsDistinct = vi.fn()
+const businessesFind = vi.fn()
 const finishPendingDeletions = vi.fn()
 
 vi.mock('@/lib/account/deletion', () => ({ finishPendingDeletions }))
@@ -29,8 +32,10 @@ vi.mock('@/lib/mongodb/client', () => ({
             bulkWrite: recordsBulkWrite,
             deleteMany: recordsDeleteMany,
             countDocuments: recordsCount,
+            distinct: recordsDistinct,
           }
         }
+        if (name === 'businesses') return { find: businessesFind }
         return { find: employeesFind, deleteOne: employeesDeleteOne }
       },
     }),
@@ -80,6 +85,8 @@ describe('GET /api/cron/retention', () => {
     recordsCount.mockReset()
     employeesFind.mockReset()
     employeesDeleteOne.mockReset()
+    recordsDistinct.mockReset()
+    businessesFind.mockReset()
     finishPendingDeletions.mockReset()
 
     shiftsFind.mockReturnValue(cursor([]))
@@ -90,6 +97,8 @@ describe('GET /api/cron/retention', () => {
     recordsDeleteMany.mockResolvedValue({ deletedCount: 0 })
     recordsCount.mockResolvedValue(0)
     employeesFind.mockReturnValue(cursor([]))
+    recordsDistinct.mockResolvedValue([])
+    businessesFind.mockReturnValue(cursor([]))
     finishPendingDeletions.mockResolvedValue({ completed: [], pending: [] })
     vi.stubEnv('CRON_SECRET', 'secreto-de-prueba')
   })
@@ -234,6 +243,25 @@ describe('GET /api/cron/retention', () => {
 
     expect(response.status).toBe(401)
     expect(finishPendingDeletions).not.toHaveBeenCalled()
+  })
+
+  it('borra los registros que deja un negocio ya suprimido', async () => {
+    // Carrera entre el cierre de turnos y la supresion de la cuenta: si la
+    // cuenta se borra entre la lectura y la escritura, el registro se recrea y
+    // se quedaria para siempre, porque la purga por fecha solo mira los que han
+    // vencido. La misma pasada lo barre.
+    const vivo = '64b000000000000000000001'
+    const borrado = '64b000000000000000000099'
+    recordsDistinct.mockResolvedValue([vivo, borrado])
+    businessesFind.mockReturnValue(cursor([{ _id: new ObjectId(vivo) }]))
+    recordsDeleteMany.mockResolvedValue({ deletedCount: 1 })
+
+    const response = await GET(request('Bearer secreto-de-prueba'))
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(recordsDeleteMany).toHaveBeenCalledWith({ businessId: { $in: [borrado] } })
+    expect(body.data.closedRecords.orphanBusinesses).toBeGreaterThan(0)
   })
 
   it('deja escrita la consulta para revisar las cuentas que siguen pendientes', () => {

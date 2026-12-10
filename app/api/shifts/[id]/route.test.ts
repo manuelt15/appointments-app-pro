@@ -331,6 +331,28 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
     })
   })
 
+  it('PUT de un turno cerrado corrige la salida si se escribe el motivo', async () => {
+    arm(PAST)
+
+    const response = await PUT(
+      putBody({ endTime: '2026-01-10T18:00:00.000Z', reason: 'salio a las 18, no a las 17' }),
+      context,
+    )
+
+    expect(response.status).toBe(200)
+    const update = shiftFindOneAndUpdate.mock.calls[0][1] as {
+      $set: Record<string, unknown>
+      $push: { corrections: Record<string, unknown> }
+    }
+    // La correccion se guarda con la version anterior, incluida la hora de fin
+    // que se esta cambiando: el rastro queda completo.
+    expect(update.$set.endTime).toEqual(new Date('2026-01-10T18:00:00.000Z'))
+    expect(update.$push.corrections).toMatchObject({
+      reason: 'salio a las 18, no a las 17',
+      endTime: PAST.endTime,
+    })
+  })
+
   it('PUT de un turno que aun no ha terminado si puede mover la hora de fin', async () => {
     arm(OPEN)
     const later = new Date(OPEN.endTime.getTime() + 60 * 60 * 1000).toISOString()

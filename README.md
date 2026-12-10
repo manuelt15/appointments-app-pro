@@ -19,7 +19,7 @@ trabajar a la vez.
 
 - **Next.js 16** (App Router) + TypeScript
 - **MongoDB** + Mongoose
-- **NextAuth.js v5** — Email/password, Google OAuth, GitHub OAuth
+- **NextAuth.js v5** — Google OAuth, GitHub OAuth
 - **Tailwind CSS v4** + shadcn/ui
 - **pdf-lib** — exportación del cuadrante semanal
 - **MCP Server** — gestión de turnos desde Claude Code en lenguaje natural
