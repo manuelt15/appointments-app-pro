@@ -1,12 +1,14 @@
 import { z } from 'zod'
-import { SHIFT_TYPES, isValidTimeRange } from './validation'
+import { SHIFT_TYPES, canonicalEmployeeId, isValidTimeRange } from './validation'
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i)
 
 export const ShiftListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(200).default(100),
-  employee_id: objectId.optional(),
+  // El id se guarda en minusculas. Sin canonicalizar, un filtro con la grafia en
+  // mayusculas devuelve cero filas aunque el empleado tenga turnos.
+  employee_id: objectId.transform(canonicalEmployeeId).optional(),
   type: z.enum([...SHIFT_TYPES, 'unavailable']).optional(),
   start: z.string().datetime({ offset: true }).optional(),
   end: z.string().datetime({ offset: true }).optional(),

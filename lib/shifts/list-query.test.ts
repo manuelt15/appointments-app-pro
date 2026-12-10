@@ -33,6 +33,18 @@ describe('shift list queries', () => {
     })
   })
 
+  it('canonicaliza el id del empleado antes de filtrar', () => {
+    // El id se guarda en minusculas: un filtro con mayusculas devolveria cero.
+    const query = ShiftListQuerySchema.parse({
+      employee_id: '507F1F77BCF86CD799439011',
+    })
+
+    expect(buildShiftListFilter(query, 'business-1')).toEqual({
+      businessId: 'business-1',
+      employeeId: '507f1f77bcf86cd799439011',
+    })
+  })
+
   it('rejects a reversed range', () => {
     expect(ShiftListQuerySchema.safeParse({
       start: '2026-09-12T10:00:00Z',
