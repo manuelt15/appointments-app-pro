@@ -7,7 +7,7 @@ import { connectDB } from '@/lib/mongodb/client'
 import { Business } from '@/lib/mongodb/models/Business'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
-import { userAccountState, userBusinessId } from '@/lib/account/user-record'
+import { userAccountState } from '@/lib/account/user-record'
 import { hasRecentAuthentication } from '@/lib/auth/session-user'
 import { markDeletionStarted, purgeAccountRecords, businessClaim, PENDING_DELETIONS_QUERY } from '@/lib/account/deletion'
 import { matchesBusinessName } from '@/lib/account/confirmation'
@@ -39,8 +39,12 @@ export async function GET() {
   // a mano o un borrado anterior murió a mitad) y lo único que queda es cerrar
   // la cuenta. El diálogo necesita saberlo para no pedir un nombre que ya no
   // existe. El caso normal no cambia.
-  const businessId = business ? business._id.toString() : await userBusinessId(session.user.id)
-  if (!businessId) return apiSuccess({ orphan: true, name: null, employees: 0, shifts: 0 })
+  const account = business ? null : await userAccountState(session.user.id)
+  const businessId = business?._id.toString() ?? account?.businessId
+  if (!businessId) return apiSuccess({
+    orphan: true, name: null, employees: 0, shifts: 0,
+    ...(account?.onboardingWithoutBusiness === true ? { onboardingWithoutBusiness: true } : {}),
+  })
 
   // En la senda huérfana el identificador sale de `users.businessId`, una copia
   // que puede apuntar al negocio de otra cuenta. Contar lo que cuelga de ahí

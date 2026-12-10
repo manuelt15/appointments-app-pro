@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { AuthCard } from '@/components/auth/AuthCard'
+import { DeleteAccountSection } from '@/app/(main)/settings/delete-account'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -76,6 +77,7 @@ export default function NewBusinessPage() {
           {loading ? 'Creating…' : 'Continue'}
         </Button>
       </form>
+      <DeleteAccountSection returnTo="/business/new" />
     </AuthCard>
   )
 }

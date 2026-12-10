@@ -560,6 +560,19 @@ describe('GET /api/account', () => {
     expect(mocks.shiftCount).not.toHaveBeenCalled()
   })
 
+  it('distingue un alta sin negocio de una cuenta huérfana sin historial conocido', async () => {
+    findOneReturns(null)
+    mocks.usersFindOne.mockResolvedValue({ onboardingWithoutBusiness: true })
+
+    const response = await GET()
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { orphan: true, name: null, employees: 0, shifts: 0, onboardingWithoutBusiness: true },
+    })
+  })
+
   it('con la cuenta huérfana cuenta lo que de verdad cuelga del negocio que se anotó', async () => {
     // El `DELETE` sí borra los hijos que apuntan a `users.businessId`: decir
     // cero empleados y cero turnos era mentir sobre lo que se destruye.

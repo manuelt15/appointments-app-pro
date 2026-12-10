@@ -200,6 +200,7 @@ export const es = {
   'settings.account.recordLink': 'Ir al historial para descargarlo',
   // Sin negocio no hay historial ni exportación: el aviso normal mandaría a
   // descargar un PDF que ya no existe.
+  'settings.account.recordNoBusiness': 'Esta cuenta aún no tiene negocio ni registro de jornada.',
   'settings.account.recordOrphan':
     'El registro de jornada se fue con el negocio: ya no hay nada que descargar.',
   'settings.account.confirmLabel': 'Escribe el nombre del negocio para confirmar',

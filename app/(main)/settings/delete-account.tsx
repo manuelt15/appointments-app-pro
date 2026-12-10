@@ -25,6 +25,7 @@ export type AccountSummary = {
   shifts: number
   /** El negocio existió y ya no está: solo queda cerrar la cuenta. */
   orphan?: boolean
+  onboardingWithoutBusiness?: boolean
 }
 
 /**
@@ -74,7 +75,7 @@ export function DeleteAccountDialogBody({
           <p role="alert" className="text-sm text-destructive">{t('settings.account.loadError')}</p>
         ) : account ? (
           <>
-            {account.orphan && <p className="text-sm text-body">{t('settings.account.orphanLine')}</p>}
+            {account.orphan && !account.onboardingWithoutBusiness && <p className="text-sm text-body">{t('settings.account.orphanLine')}</p>}
             <ul className="space-y-1 text-sm text-body">
               <li>{t('settings.account.whatGoesEmployees', { count: account.employees })}</li>
               <li>{t('settings.account.whatGoesShifts', { count: account.shifts })}</li>
@@ -97,7 +98,7 @@ export function DeleteAccountDialogBody({
           los borre, y eso lo cuentan las líneas de arriba. */}
       <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
         {account?.orphan ? (
-          <p className="text-sm text-body">{t('settings.account.recordOrphan')}</p>
+          <p className="text-sm text-body">{t(account.onboardingWithoutBusiness ? 'settings.account.recordNoBusiness' : 'settings.account.recordOrphan')}</p>
         ) : (
           <>
             <h3 className="text-sm font-medium">{t('settings.account.recordTitle')}</h3>
@@ -228,12 +229,12 @@ export function DeleteAccountOpenHint({ account }: { account: AccountSummary | n
 
   return (
     <p className="max-w-prose text-sm text-body">
-      {t(account?.orphan ? 'settings.account.recordOrphan' : 'settings.account.openHint')}
+      {t(account?.onboardingWithoutBusiness ? 'settings.account.recordNoBusiness' : account?.orphan ? 'settings.account.recordOrphan' : 'settings.account.openHint')}
     </p>
   )
 }
 
-export function DeleteAccountSection() {
+export function DeleteAccountSection({ returnTo = '/settings' }: { returnTo?: '/settings' | '/business/new' } = {}) {
   const { t } = useLocale()
   const [open, setOpen] = useState(false)
   const [account, setAccount] = useState<AccountSummary | null>(null)
@@ -258,6 +259,7 @@ export function DeleteAccountSection() {
           employees: data.data.employees,
           shifts: data.data.shifts,
           orphan: data.data.orphan === true,
+          onboardingWithoutBusiness: data.data.onboardingWithoutBusiness === true,
         })
       } catch (loadFailure) {
         if (loadFailure instanceof DOMException && loadFailure.name === 'AbortError') return
@@ -318,9 +320,9 @@ export function DeleteAccountSection() {
 
   // Se cierra la sesión para volver a entrar de verdad: el proxy manda a /home
   // a quien ya tiene sesión y, sin cerrarla, /login nunca pediría la contraseña.
-  // Al entrar, el destino es Ajustes otra vez.
+  // Al entrar, se vuelve a la pantalla desde la que se pidió la supresión.
   function reauthenticate() {
-    void signOut({ callbackUrl: '/login?callbackUrl=/settings' })
+    void signOut({ callbackUrl: `/login?callbackUrl=${returnTo}` })
   }
 
   return (
@@ -356,8 +358,10 @@ export function DeleteAccountSection() {
           className="sm:max-w-md"
           // El foco entra en el campo del nombre, nunca en el botón que borra.
           onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            inputRef.current?.focus()
+            if (inputRef.current) {
+              event.preventDefault()
+              inputRef.current?.focus()
+            }
           }}
         >
           <DialogHeader>
