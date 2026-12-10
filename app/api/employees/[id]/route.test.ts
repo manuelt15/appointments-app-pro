@@ -118,10 +118,20 @@ describe('app/api/employees/[id] con el id de la URL en mayusculas', () => {
 
     expect(response.status).toBe(200)
     expect(employeeFindOneAndUpdate).toHaveBeenCalledWith(
-      { _id: LOWER_ID, businessId: 'b1' },
+      { _id: LOWER_ID, businessId: 'b1', isActive: true, anonymizedAt: null },
       { fullName: 'Ana' },
       { new: true }
     )
+  })
+
+  it('PUT sobre una ficha anonimizada o inactiva responde 404 y no escribe datos', async () => {
+    employeeFindOneAndUpdate.mockResolvedValueOnce(null)
+
+    const response = await PUT(request('PUT', { email: 'x@example.com', phone: '600000000' }), context(UPPER_ID))
+
+    expect(response.status).toBe(404)
+    // The filter is what keeps the write away from anonymized rows.
+    expect(employeeFindOneAndUpdate.mock.calls[0][0]).toMatchObject({ isActive: true, anonymizedAt: null })
   })
 
   it('DELETE bloquea y borra turnos con la clave canonica del empleado resuelto', async () => {
@@ -164,6 +174,22 @@ describe('app/api/employees/[id] con el id de la URL en mayusculas', () => {
     expect(lockMocks.findOneAndUpdate).not.toHaveBeenCalled()
     expect(employeeUpdateOne).not.toHaveBeenCalled()
     expect(shiftDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('DELETE con una clave de API responde 403 y no toca la ficha', async () => {
+    vi.mocked(resolveAuth).mockResolvedValue({ businessId: 'b1', authType: 'api_key' })
+
+    const response = await DELETE(request('DELETE'), context(UPPER_ID))
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      error: expect.stringContaining('sesión'),
+    })
+    expect(employeeFindOne).not.toHaveBeenCalled()
+    expect(employeeUpdateOne).not.toHaveBeenCalled()
+    expect(shiftDeleteMany).not.toHaveBeenCalled()
+    expect(lockMocks.findOneAndUpdate).not.toHaveBeenCalled()
   })
 
   it.each([

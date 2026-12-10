@@ -398,6 +398,8 @@ export const es = {
   'employees.removeConfirm': 'Quitar empleado',
   'employees.removed': 'Empleado quitado',
   'employees.removeError': 'No se ha podido quitar al empleado',
+  'employees.error.sessionRequired':
+    'Quitar a un empleado exige una sesión de la cuenta de negocio: una clave de API no puede anonimizar su ficha.',
   'employees.backToList': 'Volver a empleados',
   'employees.backToEmployee': 'Volver al empleado',
   'employees.editTitle': 'Editar a {name}',

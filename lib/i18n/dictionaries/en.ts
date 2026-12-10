@@ -391,6 +391,8 @@ export const en: typeof es = {
   'employees.removeConfirm': 'Remove employee',
   'employees.removed': 'Employee removed',
   'employees.removeError': 'Failed to remove employee',
+  'employees.error.sessionRequired':
+    'Removing an employee requires a business-account session: an API key cannot anonymize their record.',
   'employees.backToList': 'Back to employees',
   'employees.backToEmployee': 'Back to employee',
   'employees.editTitle': 'Edit {name}',
