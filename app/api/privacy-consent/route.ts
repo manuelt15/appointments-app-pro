@@ -1,13 +1,23 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { signIn } from '@/auth'
 import { apiError } from '@/lib/api/response'
-import { issuePrivacyConsent } from '@/lib/legal/privacy-consent'
-import { PRIVACY_CONSENT_COOKIE, PRIVACY_CONSENT_MAX_AGE } from '@/lib/legal/privacy'
+import { safeReturnPath } from '@/lib/auth/return-path'
+import { issuePrivacyConsent, issuePrivacyNoticeTicket, PRIVACY_NOTICE_TICKET_COOKIE, readPrivacyNoticeTicket } from '@/lib/legal/privacy-consent'
+import { PRIVACY_CONSENT_COOKIE, PRIVACY_CONSENT_MAX_AGE, PRIVACY_NOTICE_VERSION } from '@/lib/legal/privacy'
 
 const cookieOptions = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
   sameSite: 'lax' as const,
-  path: '/',
+  maxAge: PRIVACY_CONSENT_MAX_AGE,
+}
+
+export function GET() {
+  const ticket = issuePrivacyNoticeTicket()
+  if (!ticket) return apiError('Privacy acceptance unavailable', 503)
+  const response = NextResponse.json({ ticket, version: PRIVACY_NOTICE_VERSION }, { headers: { 'Cache-Control': 'no-store' } })
+  response.cookies.set(PRIVACY_NOTICE_TICKET_COOKIE, ticket, { ...cookieOptions, path: '/api/privacy-consent' })
+  return response
 }
 
 export async function POST(request: NextRequest) {
@@ -16,27 +26,24 @@ export async function POST(request: NextRequest) {
     return apiError('Expected JSON', 415)
   }
   const body = await request.json().catch(() => null)
-  if (body?.accepted !== true) return apiError('Privacy acceptance is required', 400)
-  const proof = issuePrivacyConsent()
+  const { provider, ticket } = body ?? {}
+  if (body?.accepted !== true || (provider !== 'google' && provider !== 'github') ||
+      body.version !== PRIVACY_NOTICE_VERSION || typeof ticket !== 'string' ||
+      ticket !== request.cookies.get(PRIVACY_NOTICE_TICKET_COOKIE)?.value || !readPrivacyNoticeTicket(ticket)) {
+    return apiError('Open the current privacy notice before accepting it', 400)
+  }
+
+  // Auth.js inicia el flujo y guarda su propia cookie de state. No se firma
+  // un state elegido por el cliente: debe venir de este mismo inicio OAuth.
+  const destination = new URL(await signIn(provider, {
+    redirect: false,
+    redirectTo: safeReturnPath(typeof body.callbackUrl === 'string' ? body.callbackUrl : null),
+  }))
+  const proof = issuePrivacyConsent(ticket, provider, destination.searchParams.get('state') ?? '')
   if (!proof) return apiError('Privacy acceptance unavailable', 503)
 
-  const response = NextResponse.json({ success: true, data: { ok: true } })
-  response.cookies.set({
-    name: PRIVACY_CONSENT_COOKIE,
-    value: proof,
-    maxAge: PRIVACY_CONSENT_MAX_AGE,
-    ...cookieOptions,
-  })
-  return response
-}
-
-export async function DELETE() {
-  const response = NextResponse.json({ success: true, data: { ok: true } })
-  response.cookies.set({
-    name: PRIVACY_CONSENT_COOKIE,
-    value: '',
-    maxAge: 0,
-    ...cookieOptions,
-  })
+  const response = NextResponse.json({ url: destination.href })
+  response.cookies.set(PRIVACY_CONSENT_COOKIE, proof, { ...cookieOptions, path: '/api/auth/callback' })
+  response.cookies.set(PRIVACY_NOTICE_TICKET_COOKIE, '', { ...cookieOptions, path: '/api/privacy-consent', maxAge: 0 })
   return response
 }

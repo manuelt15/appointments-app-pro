@@ -134,7 +134,8 @@ describe('cuerpo del diálogo de borrado', () => {
   it('el botón de volver a entrar cierra la sesión y regresa a Ajustes tras el login', () => {
     const source = readFileSync('app/(main)/settings/delete-account.tsx', 'utf8')
 
-    expect(source).toContain("callbackUrl: '/login?callbackUrl=/settings'")
+    expect(source).toContain("returnTo = '/settings'")
+    expect(source).toContain('callbackUrl: `/login?callbackUrl=${returnTo}`')
     expect(source).toContain("signOut(")
   })
 })
@@ -151,6 +152,15 @@ describe('cuenta huérfana: el negocio ya no existe', () => {
     // No hay nombre que comparar: el campo sobra.
     expect(html).not.toContain('id="delete-account-confirm"')
     expect(text).not.toContain('Escribe el nombre del negocio')
+  })
+
+  it('permite borrar un alta sin negocio sin ofrecer un historial inexistente', () => {
+    const html = body('', { account: { ...ORPHAN, onboardingWithoutBusiness: true } })
+    expect(visibleText(html)).toContain('Esta cuenta aún no tiene negocio ni registro de jornada.')
+    expect(visibleText(html)).not.toContain('se fue con el negocio')
+    expect(html).not.toContain('href="/history"')
+    expect(confirmButton(html)).toBeDefined()
+    expect(confirmButton(html)).not.toMatch(/\sdisabled(=""|\s|>)/)
   })
 
   it('no manda a descargar nada: el registro se fue con el negocio', () => {
@@ -299,6 +309,16 @@ describe('cuando el borrado falla, el usuario se entera', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/account', expect.objectContaining({ method: 'DELETE' }))
     expect(html).toContain('role="alert"')
     expect(visibleText(html)).toContain('No se ha podido borrar: quedan turnos')
+  })
+
+  it('el alta sin negocio usa el mismo DELETE y conserva la exigencia de reautenticar', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, json: async () => ({ details: { reason: 'reauth' } }) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const outcome = await deleteAccountRequest({
+      orphan: true, name: null, employees: 0, shifts: 0, onboardingWithoutBusiness: true,
+    }, '', 'No se ha podido borrar la cuenta')
+    expect(fetchMock).toHaveBeenCalledWith('/api/account', expect.objectContaining({ method: 'DELETE', body: '{}' }))
+    expect(outcome).toEqual({ status: 'reauth' })
   })
 
   it('si la ruta pide volver a entrar, el aviso y su botón llegan a la vista', async () => {
