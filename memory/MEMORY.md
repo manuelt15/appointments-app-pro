@@ -14,6 +14,10 @@ Baseline enlaces rotos: 0 (2026-12-06)
 
 ## Última sesión
 
+- [2026-12-10, auditoría completa](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-completa.md)
+  — cerrados los 16 hallazgos del día y los 9 de noviembre; driver de Mongo a 7.8 con
+  override del peer; `main` en `6cf2e20` y sin nada pendiente de push.
+
 - [2026-12-10, auditoría AUTH](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-auth.md)
   — cambios locales; alta por correo sin proveedor y puerta de verificación pendientes.
 
