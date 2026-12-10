@@ -44,13 +44,16 @@ describe('duplicate email detection', () => {
     expect(pipeline).toContainEqual({ $limit: 5 })
   })
 
-  it('names the addresses and how many times each one repeats', () => {
+  it('says how many addresses repeat, never the address', () => {
     const message = describeDuplicates([
       { email: 'ana@example.com', count: 3 },
       { email: 'bea@example.com', count: 2 },
     ])
 
-    expect(message).toBe('2 email(s) repeated in users: ana@example.com x3, bea@example.com x2')
+    expect(message).toBe('2 email(s) repeated in users: 3x, 2x')
+    expect(message).not.toContain('ana@example.com')
+    expect(message).not.toContain('bea@example.com')
+    expect(message).not.toContain('@')
   })
 
   it('truncates the list but still says how many are left', () => {
@@ -99,7 +102,8 @@ describe('ensureUserEmailIndex', () => {
 
     expect(result.ok).toBe(false)
     if (result.ok || result.reason !== 'duplicates') throw new Error('expected duplicates')
-    expect(result.message).toContain('ana@example.com x2')
+    expect(result.message).toContain('2x')
+    expect(result.message).not.toContain('ana@example.com')
     expect(result.message).toContain('not created')
     expect(result.duplicates).toEqual(duplicates)
     expect(createIndex).not.toHaveBeenCalled()

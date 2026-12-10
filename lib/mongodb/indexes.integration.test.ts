@@ -64,7 +64,8 @@ suite('users.email unique index on a real database', () => {
     expect(result.ok).toBe(false)
     if (result.ok || result.reason !== 'duplicates') throw new Error('expected duplicates')
     expect(result.duplicates).toEqual([{ email: 'ana@example.com', count: 2 }])
-    expect(result.message).toContain('ana@example.com x2')
+    expect(result.message).toContain('2x')
+    expect(result.message).not.toContain('ana@example.com')
 
     const indexNames = (await db.collection('users').indexes()).map((candidate) => candidate.name)
     expect(indexNames).not.toContain(USERS_EMAIL_INDEX)
