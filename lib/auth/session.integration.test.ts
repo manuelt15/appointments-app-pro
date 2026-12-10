@@ -85,6 +85,14 @@ suite('sesión JWT contra Mongo: la cuenta borrada no conserva la sesión', () =
     })
   }
 
+  it('solo publica Google y GitHub como proveedores de acceso', async () => {
+    const { handlers } = await import('@/auth')
+    const response = await handlers.GET(new Request('http://localhost:3000/api/auth/providers') as never)
+
+    expect(response.status).toBe(200)
+    expect(Object.keys(await response.json()).sort()).toEqual(['github', 'google'])
+  })
+
   it('un usuario vivo conserva su sesión, con el mismo id de antes', async () => {
     await seedUser()
 

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   usersFindOne: vi.fn(),
   accountsDeleteMany: vi.fn(),
   sessionsDeleteMany: vi.fn(),
+  shiftRecordDeleteMany: vi.fn(),
 }))
 
 vi.mock('@/auth', () => ({ auth: mocks.auth }))
@@ -30,6 +31,7 @@ vi.mock('@/lib/mongodb/client', () => ({
           return { findOne: mocks.usersFindOne, deleteOne: mocks.usersDeleteOne, updateOne: mocks.usersUpdateOne }
         if (name === 'accounts') return { deleteMany: mocks.accountsDeleteMany }
         if (name === 'sessions') return { deleteMany: mocks.sessionsDeleteMany }
+        if (name === 'shiftrecords') return { deleteMany: mocks.shiftRecordDeleteMany }
         throw new Error(`Colección inesperada: ${name}`)
       },
     }),

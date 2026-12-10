@@ -9,7 +9,7 @@ export const PRIVACY_ACCEPT_PATH = '/privacy/accept'
 
 /** Existing accounts keep entering; a new account needs a proof for this callback. */
 export async function enforcePrivacyAtSignUp({ user, account }: SignInParams): Promise<boolean | string> {
-  if (!account || account.provider === 'credentials') return true
+  if (!account) return true
   if (readPrivacyConsent(account.provider)) return true
 
   const db = (await clientPromise).db()
