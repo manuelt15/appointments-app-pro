@@ -22,10 +22,16 @@ export async function GET(request: NextRequest) {
   const parsed = ShiftListQuerySchema.safeParse(Object.fromEntries(searchParams.entries()))
   if (!parsed.success) return apiError(t(locale, 'shifts.error.validation'), 400, parsed.error.flatten())
 
-  // Filtrar por la categoria medica seria un oraculo: el listado diria quien
-  // esta de baja aunque el campo `type` viaje enmascarado. La clave delegada no
-  // pregunta por ella.
-  if (auth.authType === 'api_key' && parsed.data.type === 'sick_leave') {
+  // Filtrar por una categoria concreta de ausencia seria un oraculo: pidiendo
+  // `vacation` y `time_off` por separado se deduce quien queda fuera, que es
+  // quien esta de baja. La clave delegada solo distingue si se trabaja o no, y
+  // `unavailable` agrupa el resto.
+  const DELEGATED_FILTER_TYPES = ['shift', 'unavailable']
+  if (
+    auth.authType === 'api_key' &&
+    parsed.data.type &&
+    !DELEGATED_FILTER_TYPES.includes(parsed.data.type)
+  ) {
     return apiError(t(locale, 'shifts.error.healthTypeFilter'), 400)
   }
 

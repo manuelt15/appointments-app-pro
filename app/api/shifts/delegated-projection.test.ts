@@ -216,6 +216,25 @@ describe('proyeccion unica de planificacion para la clave delegada', () => {
     expect(shiftFind).not.toHaveBeenCalled()
   })
 
+  it('tampoco puede pedir vacaciones o permiso por separado: el que falta es la baja', async () => {
+    // Con `vacation` y `time_off` uno a uno, quien no sale en ninguno esta de
+    // baja. La clave delegada solo distingue trabajo de ausencia.
+    for (const type of ['vacation', 'time_off']) {
+      const response = await listShifts(listRequest(`?type=${type}`))
+
+      expect(response.status).toBe(400)
+    }
+    expect(shiftFind).not.toHaveBeenCalled()
+  })
+
+  it('la clave delegada si puede pedir el grupo de ausencias', async () => {
+    const response = await listShifts(listRequest('?type=unavailable'))
+
+    expect(response.status).toBe(200)
+    const filter = shiftFind.mock.calls[0][0] as { type?: unknown }
+    expect(filter.type).toEqual({ $ne: 'shift' })
+  })
+
   it('la etiqueta generica no se puede devolver como tipo real', async () => {
     const response = await updateShift(putRequest({ type: 'unavailable' }), context)
 

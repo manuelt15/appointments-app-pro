@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { resolveAuth } from '@/lib/api/auth'
 
-const { employeeFindOne, shiftFindOne, shiftFindOneAndUpdate, shiftDeleteOne, lockMocks, sessionMocks } = vi.hoisted(() => {
+const { employeeFindOne, shiftFindOne, shiftFindOneAndUpdate, shiftDeleteOne, recordsFindOne, recordsUpdateOne, lockMocks, sessionMocks } = vi.hoisted(() => {
   const sessionMocks = { withTransaction: vi.fn(), endSession: vi.fn() }
   const lockMocks = {
     init: vi.fn(),
@@ -16,6 +16,8 @@ const { employeeFindOne, shiftFindOne, shiftFindOneAndUpdate, shiftDeleteOne, lo
     shiftFindOne: vi.fn(),
     shiftFindOneAndUpdate: vi.fn(),
     shiftDeleteOne: vi.fn(),
+    recordsFindOne: vi.fn(async (): Promise<{ _id: string } | null> => null),
+    recordsUpdateOne: vi.fn(async () => ({ matchedCount: 1, upsertedCount: 0 })),
     lockMocks,
     sessionMocks,
   }
@@ -31,6 +33,11 @@ vi.mock('@/lib/mongodb/models/Shift', () => {
   ;(FakeShift as unknown as { findOneAndUpdate: typeof shiftFindOneAndUpdate }).findOneAndUpdate =
     shiftFindOneAndUpdate
   ;(FakeShift as unknown as { deleteOne: typeof shiftDeleteOne }).deleteOne = shiftDeleteOne
+  ;(FakeShift as unknown as { db: unknown }).db = {
+    db: {
+      collection: () => ({ findOne: recordsFindOne, updateOne: recordsUpdateOne }),
+    },
+  }
   return { Shift: FakeShift }
 })
 
@@ -266,6 +273,19 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
     expect(shiftDeleteOne).toHaveBeenCalledTimes(1)
   })
 
+  it('DELETE no borra un turno con la copia cerrada aunque su salida nueva quede en el futuro', async () => {
+    // Se corrigio la salida de un turno ya cerrado y la hora nueva es futura:
+    // la fecha ya no basta para saber que es registro de jornada, pero la copia
+    // cerrada sigue existiendo.
+    arm(futureShift())
+    recordsFindOne.mockResolvedValueOnce({ _id: 'registro-cerrado' })
+
+    const response = await DELETE(deleteRequest(), context)
+
+    expect(response.status).toBe(409)
+    expect(shiftDeleteOne).not.toHaveBeenCalled()
+  })
+
   it('PUT guarda la version anterior con fecha, autor y motivo', async () => {
     arm(OPEN)
 
@@ -351,6 +371,14 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
       reason: 'salio a las 18, no a las 17',
       endTime: PAST.endTime,
     })
+    // El plazo de conservacion se congela con la hora original, no con la
+    // corregida: si no, la primera correccion decidiria cuanto se guarda.
+    expect(recordsUpdateOne).toHaveBeenCalledTimes(1)
+    const [, record] = recordsUpdateOne.mock.calls[0] as unknown as [
+      unknown,
+      { $setOnInsert: { endTime: Date; shiftId: string } },
+    ]
+    expect(record.$setOnInsert.endTime).toEqual(PAST.endTime)
   })
 
   it('PUT de un turno que aun no ha terminado si puede mover la hora de fin', async () => {

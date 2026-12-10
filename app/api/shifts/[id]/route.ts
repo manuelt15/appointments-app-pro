@@ -8,6 +8,7 @@ import { buildConflictFilter } from '@/lib/shifts/conflicts'
 import { SchedulingBusyError, withSchedulingLock } from '@/lib/shifts/scheduling-lock'
 import { canonicalEmployeeId, isValidTimeRange, UpdateShiftSchema } from '@/lib/shifts/validation'
 import { planningShift } from '@/lib/shifts/health-notes'
+import { SHIFT_RECORDS_COLLECTION } from '@/lib/legal/shift-records'
 import { connectDB } from '@/lib/mongodb/client'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
@@ -132,6 +133,32 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
         { new: true, session }
       )
       if (!shift) return { kind: 'stale' as const }
+
+      // Una correccion de la salida de un turno cerrado no puede mover el plazo
+      // de conservacion. El cron congela el cierre con el `endTime` que ve, y
+      // puede no haber pasado todavia: sin esto, la primera correccion fijaria
+      // el plazo a su antojo. Se congela aqui, con la hora original y dentro de
+      // la misma transaccion. Si el registro ya existia, `$setOnInsert` no lo
+      // toca.
+      if (changesClosedShift) {
+        // La conexion de mongoose, no la del driver: la sesion de la transaccion
+        // viene de mongoose y asi los tipos y la transaccion son los mismos.
+        await Shift.db.db!.collection(SHIFT_RECORDS_COLLECTION).updateOne(
+          { shiftId: String(id) },
+          {
+            $setOnInsert: {
+              shiftId: String(id),
+              businessId: auth.businessId,
+              employeeId: canonicalId,
+              startTime: new Date(current.startTime),
+              endTime: new Date(current.endTime),
+              closedAt: new Date(),
+            },
+          },
+          { upsert: true, session: session ?? undefined }
+        )
+      }
+
       return { kind: 'updated' as const, shift }
     })
 
@@ -171,7 +198,15 @@ export async function DELETE(request: NextRequest, ctx: RouteContext<'/api/shift
       // los Trabajadores, y asi lo dice el aviso de privacidad): un turno que ya
       // termino no se borra a mano. Lo purga el cron de retencion cuando vence su
       // plazo, y las correcciones se hacen con PUT, que guarda la version anterior.
-      if (new Date(current.endTime).getTime() < Date.now()) return { kind: 'pastLocked' as const }
+      // Si el turno se corrigio y su salida nueva quedo en el futuro, la copia
+      // cerrada sigue ahi: mientras exista, el turno no se borra.
+      const frozen = await Shift.db.db!.collection(SHIFT_RECORDS_COLLECTION).findOne(
+        { shiftId: String(id) },
+        { projection: { _id: 1 } }
+      )
+      if (new Date(current.endTime).getTime() < Date.now() || frozen) {
+        return { kind: 'pastLocked' as const }
+      }
 
       await lease.assertOwned()
       const deleted = await Shift.deleteOne(
