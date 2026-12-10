@@ -7,7 +7,7 @@ import { t } from '@/lib/i18n/translate'
 import { buildConflictFilter } from '@/lib/shifts/conflicts'
 import { SchedulingBusyError, withSchedulingLock } from '@/lib/shifts/scheduling-lock'
 import { canonicalEmployeeId, isValidTimeRange, UpdateShiftSchema } from '@/lib/shifts/validation'
-import { withoutHealthData } from '@/lib/shifts/health-notes'
+import { planningShift } from '@/lib/shifts/health-notes'
 import { connectDB } from '@/lib/mongodb/client'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
@@ -36,8 +36,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<'/api/shifts/[
   const shift = await Shift.findOne({ _id: id, businessId: auth.businessId }).lean()
   if (!shift) return apiError(t(locale, 'shifts.error.notFound'), 404)
   // Mismo criterio que el listado: la clave de API planifica sin leer las notas,
-  // que pueden ser datos de salud.
-  return apiSuccess(auth.authType === 'api_key' ? withoutHealthData(shift) : shift)
+  // sin el historial y sin la categoria medica.
+  return apiSuccess(auth.authType === 'api_key' ? planningShift(shift) : shift)
 }
 
 export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[id]'>) {
@@ -71,6 +71,16 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
 
       const startTime = parsed.data.startTime ? new Date(parsed.data.startTime) : current.startTime
       const endTime = parsed.data.endTime ? new Date(parsed.data.endTime) : current.endTime
+
+      // Un turno ya terminado es registro de jornada: su hora de fin no se
+      // reescribe. La copia inmutable que conserva la retencion se toma de ese
+      // cierre, asi que moverlo por PUT alargaria o acortaria el plazo de
+      // cuatro anos a voluntad. El resto de datos (entrada, tipo, notas) si se
+      // corrige, y la version anterior queda en `corrections`.
+      if (current.endTime.getTime() <= Date.now() && endTime.getTime() !== current.endTime.getTime()) {
+        return { kind: 'closed' as const }
+      }
+
       if (!isValidTimeRange(startTime, endTime)) return { kind: 'invalidRange' as const }
 
       const employee = await Employee.findOne({
@@ -124,12 +134,13 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
 
     if (result.kind === 'notFound') return apiError(t(locale, 'shifts.error.notFound'), 404)
     if (result.kind === 'employeeNotFound') return apiError(t(locale, 'shifts.error.employeeNotFound'), 404)
+    if (result.kind === 'closed') return apiError(t(locale, 'shifts.error.closed'), 409)
     if (result.kind === 'invalidRange') return apiError(t(locale, 'shifts.error.endAfterStart'), 400)
     if (result.kind === 'stale') return apiError(t(locale, 'shifts.error.stale'), 409)
     if (result.kind === 'conflict') {
       return apiError(t(locale, 'shifts.error.conflict'), 409, { conflictId: result.conflictId })
     }
-    return apiSuccess(result.shift)
+    return apiSuccess(auth.authType === 'api_key' ? planningShift(result.shift) : result.shift)
   } catch (error) {
     if (error instanceof SchedulingBusyError) return apiError(t(locale, 'shifts.error.busy'), 503)
     throw error

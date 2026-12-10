@@ -538,6 +538,9 @@ export const en: typeof es = {
   'shifts.error.deleteFailed': 'Failed to delete shift',
   'shifts.error.pastLocked':
     'Shifts that have already ended make up the working-time record and are kept for four years: they cannot be deleted. They can be corrected.',
+  'shifts.error.closed':
+    'This shift has already ended: its end time is part of the working-time record and cannot change. The rest of the details can be corrected with a reason.',
+  'shifts.error.healthTypeFilter': 'The API key cannot filter by that shift type',
   'shifts.error.employeeNotFound': 'Employee not found',
   'shifts.error.notFound': 'Not found',
   'shifts.error.conflict': 'This employee already has a shift in that range',

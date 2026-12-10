@@ -1,3 +1,4 @@
+import { ObjectId } from 'mongodb'
 import { NextRequest } from 'next/server'
 import { apiError, apiSuccess } from '@/lib/api/response'
 import { clientPromise, connectDB } from '@/lib/mongodb/client'
@@ -5,14 +6,31 @@ import { finishPendingDeletions } from '@/lib/account/deletion'
 import { canonicalEmployeeId } from '@/lib/shifts/validation'
 import {
   anonymizedEmployeeFilter,
-  expiredShiftFilter,
   retentionCutoff,
   RETENTION_YEARS,
 } from '@/lib/legal/retention'
+import {
+  SHIFT_RECORDS_COLLECTION,
+  chunk,
+  purgeExpiredRecords,
+  snapshotClosedShifts,
+} from '@/lib/legal/shift-records'
+
+// Cuantos registros purgados se devuelven como prueba. El resto solo se cuenta:
+// la respuesta no puede crecer sin limite porque un dia venza todo de golpe.
+const EVIDENCE_LIMIT = 20
+// Los turnos se borran por tandas: un `$in` con miles de ids en una sola consulta
+// es una factura que no hace falta pagar.
+const DELETE_BATCH_SIZE = 200
 
 // Purga diaria del registro de jornada. La llama Vercel Cron (ver vercel.json) con
 // el secreto en la cabecera: sin `CRON_SECRET` configurado la ruta no hace nada, para
 // que un despliegue a medias no deje un borrado de datos abierto a cualquiera.
+//
+// El plazo no se mide sobre el turno —sus fechas se pueden corregir— sino sobre la
+// copia cerrada que se guarda al terminar (ver `lib/legal/shift-records.ts`). Primero
+// se cierra lo que falte, después se purga lo vencido, y el turno se va con su
+// registro. La pasada devuelve y registra lo que ha purgado y lo que conserva.
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET
   if (!secret) return apiError('CRON_SECRET is not configured', 500)
@@ -23,10 +41,35 @@ export async function GET(request: NextRequest) {
   await connectDB()
   const db = (await clientPromise).db()
   const shifts = db.collection('shifts')
+  const records = db.collection(SHIFT_RECORDS_COLLECTION)
   const employees = db.collection('employees')
 
   const cutoff = retentionCutoff()
-  const { deletedCount } = await shifts.deleteMany(expiredShiftFilter(cutoff))
+
+  // 1. Cada turno terminado deja su copia cerrada, una sola vez.
+  const closedRecordsCreated = await snapshotClosedShifts(shifts, records)
+
+  // 2. Se purga por la hora de fin congelada en esa copia.
+  const purged = await purgeExpiredRecords(records, cutoff)
+  const keptRecords = await records.countDocuments({ endTime: { $gte: cutoff } })
+
+  // 3. El turno se va con su registro. Si el turno ya no existe (se borró antes),
+  //    no pasa nada: el registro sigue siendo lo que manda para la retención.
+  const expiredShiftIds = purged
+    .map((record) => record.shiftId)
+    .filter((shiftId) => ObjectId.isValid(shiftId))
+    .map((shiftId) => new ObjectId(shiftId))
+  let deletedShifts = 0
+  for (const batch of chunk(expiredShiftIds, DELETE_BATCH_SIZE)) {
+    const { deletedCount } = await shifts.deleteMany({ _id: { $in: batch } })
+    deletedShifts += deletedCount
+  }
+
+  // Prueba de la pasada: queda en la respuesta y en el log, sin leer logs a mano.
+  console.log(
+    `[retention] corte ${cutoff.toISOString()}: ${closedRecordsCreated} registros cerrados creados, ` +
+      `${purged.length} purgados, ${keptRecords} conservados, ${deletedShifts} turnos borrados`,
+  )
 
   // La ficha anonimizada se queda mientras tenga turnos, porque el historial sigue
   // siendo legible. Cuando se va el último turno, se va el nombre con él.
@@ -54,7 +97,17 @@ export async function GET(request: NextRequest) {
   return apiSuccess({
     cutoff: cutoff.toISOString(),
     years: RETENTION_YEARS,
-    deletedShifts: deletedCount,
+    closedRecords: {
+      created: closedRecordsCreated,
+      purged: purged.length,
+      kept: keptRecords,
+      purgedSample: purged.slice(0, EVIDENCE_LIMIT).map((record) => ({
+        shiftId: record.shiftId,
+        employeeId: record.employeeId,
+        endTime: record.endTime.toISOString(),
+      })),
+    },
+    deletedShifts,
     deletedEmployees,
     deletions: { completed: deletions.completed.length, pending: deletions.pending.length },
   })
