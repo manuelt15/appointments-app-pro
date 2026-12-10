@@ -80,6 +80,7 @@ describe('PUT /api/shifts/[id] con employeeId historico en mayusculas', () => {
 
     const initial = { employeeId: UPPER_ID }
     const current = {
+      _id: LOWER_ID,
       employeeId: UPPER_ID,
       startTime: new Date('2027-09-12T09:00:00.000Z'),
       endTime: new Date('2027-09-12T17:00:00.000Z'),
@@ -120,6 +121,7 @@ describe('PUT /api/shifts/[id] con employeeId historico en mayusculas', () => {
     shiftFindOne.mockReset()
     const initial = { employeeId: UPPER_ID }
     const current = {
+      _id: LOWER_ID,
       employeeId: UPPER_ID,
       startTime: new Date('2027-09-12T09:00:00.000Z'),
       endTime: new Date('2027-09-12T17:00:00.000Z'),
@@ -179,6 +181,7 @@ describe('app/api/shifts/[id] con un id o un cuerpo que no valen', () => {
 
 describe('registro de jornada: no se borra a mano y cada correccion deja la version anterior', () => {
   const PAST = {
+    _id: LOWER_ID,
     employeeId: UPPER_ID,
     startTime: new Date('2026-01-10T09:00:00.000Z'),
     endTime: new Date('2026-01-10T17:00:00.000Z'),
@@ -188,6 +191,7 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
   }
   // Un turno abierto: su hora de fin aun no ha llegado, asi que se puede mover.
   const OPEN = {
+    _id: LOWER_ID,
     employeeId: UPPER_ID,
     startTime: new Date(Date.now() + 24 * 60 * 60 * 1000),
     endTime: new Date(Date.now() + 30 * 60 * 60 * 1000),
@@ -196,6 +200,7 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
     __v: 0,
   }
   const futureShift = () => ({
+    _id: LOWER_ID,
     employeeId: UPPER_ID,
     startTime: new Date(Date.now() + 24 * 60 * 60 * 1000),
     endTime: new Date(Date.now() + 30 * 60 * 60 * 1000),
@@ -379,6 +384,9 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
       { $setOnInsert: { endTime: Date; shiftId: string } },
     ]
     expect(record.$setOnInsert.endTime).toEqual(PAST.endTime)
+    // Y la clave es la del documento, no la grafia de la URL: si la peticion
+    // trae el id en mayusculas, el registro debe seguir siendo el mismo.
+    expect(record.$setOnInsert.shiftId).toBe(LOWER_ID)
   })
 
   it('PUT de un turno que aun no ha terminado si puede mover la hora de fin', async () => {

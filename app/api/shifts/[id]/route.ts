@@ -143,11 +143,16 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
       if (changesClosedShift) {
         // La conexion de mongoose, no la del driver: la sesion de la transaccion
         // viene de mongoose y asi los tipos y la transaccion son los mismos.
+        // La clave es la del `_id` guardado, no la grafia de la URL: un id en
+        // mayusculas encuentra el turno, pero no seria el mismo `shiftId` que
+        // escribio el cron, y el registro quedaria duplicado e invisible para
+        // el borrado.
+        const recordId = String(current._id)
         await Shift.db.db!.collection(SHIFT_RECORDS_COLLECTION).updateOne(
-          { shiftId: String(id) },
+          { shiftId: recordId },
           {
             $setOnInsert: {
-              shiftId: String(id),
+              shiftId: recordId,
               businessId: auth.businessId,
               employeeId: canonicalId,
               startTime: new Date(current.startTime),
@@ -201,7 +206,7 @@ export async function DELETE(request: NextRequest, ctx: RouteContext<'/api/shift
       // Si el turno se corrigio y su salida nueva quedo en el futuro, la copia
       // cerrada sigue ahi: mientras exista, el turno no se borra.
       const frozen = await Shift.db.db!.collection(SHIFT_RECORDS_COLLECTION).findOne(
-        { shiftId: String(id) },
+        { shiftId: String(current._id) },
         { projection: { _id: 1 } }
       )
       if (new Date(current.endTime).getTime() < Date.now() || frozen) {
