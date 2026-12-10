@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation'
 import { auth } from '@/auth'
 import ShiftCalendar from '@/components/calendar/ShiftCalendar'
 import { getLocale, t } from '@/lib/i18n'
@@ -12,8 +13,10 @@ interface DashboardBusiness {
 export default async function DashboardPage() {
   const locale = await getLocale()
   const session = await auth()
+  // El layout también redirige, pero la página se renderiza en paralelo y no debe fallar antes.
+  if (!session?.user?.id) redirect('/api/session/expired')
   await connectDB()
-  const business = await Business.findOne({ ownerId: session!.user!.id })
+  const business = await Business.findOne({ ownerId: session.user.id })
     .select('name timezone')
     .lean<DashboardBusiness>()
 
