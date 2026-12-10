@@ -2,7 +2,6 @@
 
 import { useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
-import { toast } from 'sonner'
 import { AuthCard, OAuthButtons } from '@/components/auth/AuthCard'
 import { PrivacyConsent } from '@/components/auth/PrivacyConsent'
 import { safeReturnPath } from '@/lib/auth/return-path'
@@ -28,28 +27,6 @@ export default function LoginPage() {
     () => '/home',
   )
 
-  function handleConsentChange(checked: boolean) {
-    setConsent(checked)
-    // Signing in with OAuth starts on this page but the account is resolved in
-    // the callback, so the acceptance has to travel in the short-lived cookie.
-    if (!checked) void fetch('/api/privacy-consent', { method: 'DELETE' }).catch(() => {})
-  }
-
-  async function ensureConsentCookie() {
-    try {
-      const response = await fetch('/api/privacy-consent', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ accepted: consent }),
-      })
-      if (!response.ok) throw new Error('Consent not saved')
-      return true
-    } catch {
-      toast.error(t('auth.consentError'))
-      return false
-    }
-  }
-
   return (
     <AuthCard
       title={t('auth.login.title')}
@@ -61,12 +38,11 @@ export default function LoginPage() {
           {t(deletedNotice)}
         </p>
       )}
-      <PrivacyConsent checked={consent} onChange={handleConsentChange} />
+      <PrivacyConsent checked={consent} onChange={setConsent} />
       <OAuthButtons
         callbackUrl={returnTo}
         disabled={!consent}
         descriptionId="oauth-consent-hint"
-        beforeSignIn={ensureConsentCookie}
       />
       <p id="oauth-consent-hint" className="text-sm text-body">
         {consent ? t('auth.login.oauthReady') : t('auth.login.oauthNeedsConsent')}

@@ -1,163 +1,94 @@
-import { ObjectId } from 'mongodb'
+import { createHmac } from 'node:crypto'
+import { MongoServerError } from 'mongodb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { issuePrivacyConsent } from './privacy-consent'
-import { PRIVACY_CONSENT_COOKIE, PRIVACY_NOTICE_VERSION } from './privacy'
-import { PRIVACY_ACCEPT_PATH, createUserEvent, enforcePrivacyAtSignUp } from './oauth-consent'
-import type { SignInParams } from './oauth-consent'
+import { issuePrivacyConsent, issuePrivacyNoticeTicket, privacyOAuthAttempt } from './privacy-consent'
+import { PRIVACY_CONSENT_MAX_AGE, PRIVACY_NOTICE_VERSION } from './privacy'
+import { consumePrivacyConsent, enforcePrivacyAtSignUp, PRIVACY_ACCEPT_PATH, type SignInParams } from './oauth-consent'
 
 const mocks = vi.hoisted(() => ({
-  get: vi.fn(),
-  deleteCookie: vi.fn(),
-  updateOne: vi.fn(),
   findAccount: vi.fn(),
   findUser: vi.fn(),
-}))
-
-vi.mock('next/headers', () => ({
-  cookies: async () => ({ get: mocks.get, delete: mocks.deleteCookie }),
+  createIndex: vi.fn(),
+  insertOne: vi.fn(),
 }))
 
 vi.mock('@/lib/mongodb/client', () => ({
-  clientPromise: Promise.resolve({
-    db: () => ({
-      collection: (name: string) =>
-        name === 'accounts'
-          ? { findOne: mocks.findAccount }
-          : { findOne: mocks.findUser, updateOne: mocks.updateOne },
-    }),
-  }),
+  clientPromise: Promise.resolve({ db: () => ({
+    collection: (name: string) => {
+      if (name === 'accounts') return { findOne: mocks.findAccount }
+      if (name === 'users') return { findOne: mocks.findUser }
+      if (name === 'privacy_consent_uses') return { createIndex: mocks.createIndex, insertOne: mocks.insertOne }
+      throw new Error(`Unexpected collection: ${name}`)
+    },
+  }) }),
 }))
 
-const userId = new ObjectId().toHexString()
-
-beforeEach(() => vi.stubEnv('AUTH_SECRET', 'fixture-privacy-signing-key'))
-afterEach(() => vi.unstubAllEnvs())
-
-const googleAccount = {
-  provider: 'google',
-  providerAccountId: 'google-sub-1',
-  type: 'oauth' as const,
-}
-
-function signInParams(account: SignInParams['account'], email: string | null = 'ana@example.com'): SignInParams {
-  return { user: { id: 'provider-sub-1', email, name: 'Ana', emailVerified: null }, account }
-}
-
-describe('events.createUser', () => {
-  beforeEach(() => {
-    mocks.get.mockReset()
-    mocks.deleteCookie.mockReset()
-    mocks.updateOne.mockReset()
-    mocks.updateOne.mockResolvedValue({ matchedCount: 1 })
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-  })
-
-  it('guarda la fecha y la version cuando el usuario acepto el aviso', async () => {
-    mocks.get.mockReturnValue({ name: PRIVACY_CONSENT_COOKIE, value: issuePrivacyConsent() })
-
-    await createUserEvent({ user: { id: userId, email: 'ana@example.com' } })
-
-    expect(mocks.get).toHaveBeenCalledWith(PRIVACY_CONSENT_COOKIE)
-    expect(mocks.updateOne).toHaveBeenCalledTimes(1)
-    const [filter, update] = mocks.updateOne.mock.calls[0]
-    expect(filter._id.toString()).toBe(userId)
-    expect(update.$set).toEqual({
-      privacyAcceptedAt: expect.any(Date),
-      privacyVersion: PRIVACY_NOTICE_VERSION,
-    })
-    expect(mocks.deleteCookie).toHaveBeenCalledWith(PRIVACY_CONSENT_COOKIE)
-  })
-
-  it('no toca la cuenta ni inventa campos cuando no hay cookie de consentimiento', async () => {
-    mocks.get.mockReturnValue(undefined)
-
-    await createUserEvent({ user: { id: userId, email: 'ana@example.com' } })
-
-    expect(mocks.updateOne).not.toHaveBeenCalled()
-    // El correo no sale del registro: solo el id opaco del proveedor.
-    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(userId))
-    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('ana@example.com'))
-    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('privacy consent'))
-  })
-
-  it('no escribe si el adaptador no entrega id de usuario', async () => {
-    mocks.get.mockReturnValue({ name: PRIVACY_CONSENT_COOKIE, value: issuePrivacyConsent() })
-
-    await createUserEvent({ user: { email: 'ana@example.com' } })
-
-    expect(mocks.updateOne).not.toHaveBeenCalled()
-  })
+const SECRET = 'fixture-privacy-signing-key'
+const STATE = 'state-fixture'
+const googleAccount = { provider: 'google', providerAccountId: 'google-sub-1', type: 'oidc' as const }
+const signIn = (account: SignInParams['account'] = googleAccount) => enforcePrivacyAtSignUp({
+  user: { id: 'provider-sub-1', email: 'ana@example.test' }, account,
 })
 
-describe('callbacks.signIn', () => {
-  beforeEach(() => {
-    mocks.get.mockReset()
-    mocks.updateOne.mockReset()
-    mocks.findAccount.mockReset()
-    mocks.findUser.mockReset()
-    mocks.findAccount.mockResolvedValue(null)
-    mocks.findUser.mockResolvedValue(null)
+beforeEach(() => {
+  vi.stubEnv('AUTH_SECRET', SECRET)
+  mocks.findAccount.mockReset().mockResolvedValue(null)
+  mocks.findUser.mockReset().mockResolvedValue(null)
+  mocks.createIndex.mockResolvedValue('expiresAt_1')
+  const used = new Set<string>()
+  mocks.insertOne.mockReset().mockImplementation(async ({ _id }) => {
+    if (used.has(_id)) throw new MongoServerError({ code: 11000, message: 'Duplicate fixture' })
+    used.add(_id)
+  })
+})
+afterEach(() => vi.unstubAllEnvs())
+
+function fromNotice(now = Date.now()) {
+  const ticket = issuePrivacyNoticeTicket(now)!
+  return { provider: 'google', state: STATE, proof: issuePrivacyConsent(ticket, 'google', STATE, now)! }
+}
+
+describe('alta OAuth', () => {
+  it('manda a aceptar el aviso a una cuenta nueva sin prueba', async () => {
+    expect(await signIn()).toBe(PRIVACY_ACCEPT_PATH)
+    expect(await consumePrivacyConsent()).toBeNull()
+    expect(mocks.insertOne).not.toHaveBeenCalled()
   })
 
-  it('manda a aceptar el aviso a una cuenta OAuth nueva sin cookie y no la deja crear negocio', async () => {
-    mocks.get.mockReturnValue(undefined)
-
-    const result = await enforcePrivacyAtSignUp(signInParams(googleAccount))
-
-    // Sin sesion no hay area privada ni POST /api/business posible (ver
-    // app/api/business/route.test.ts): la cuenta ni siquiera llega a crearse.
-    expect(result).toBe(PRIVACY_ACCEPT_PATH)
-    expect(mocks.findAccount).toHaveBeenCalledWith(
-      { provider: 'google', providerAccountId: 'google-sub-1' },
-      { projection: { _id: 1 } },
-    )
-    expect(mocks.updateOne).not.toHaveBeenCalled()
+  it('mantiene el acceso de cuentas existentes y de credenciales', async () => {
+    mocks.findAccount.mockResolvedValueOnce({ _id: 'account-fixture' })
+    mocks.findUser.mockResolvedValueOnce({ _id: 'user-fixture' })
+    expect(await signIn()).toBe(true)
+    expect(await signIn()).toBe(true)
+    expect(await signIn({ provider: 'credentials', providerAccountId: 'ana@example.test', type: 'credentials' })).toBe(true)
+    expect(mocks.insertOne).not.toHaveBeenCalled()
   })
 
-  it('deja entrar siempre a una cuenta existente sin privacyAcceptedAt', async () => {
-    mocks.get.mockReturnValue(undefined)
-    mocks.findAccount.mockResolvedValue({ _id: new ObjectId() })
-
-    const result = await enforcePrivacyAtSignUp(signInParams(googleAccount))
-
-    expect(result).toBe(true)
-    expect(mocks.updateOne).not.toHaveBeenCalled()
+  it('comprueba la prueba contra el state y proveedor del callback', async () => {
+    const acceptance = fromNotice()
+    expect(await privacyOAuthAttempt.run({ ...acceptance, state: 'another-state' }, signIn)).toBe(PRIVACY_ACCEPT_PATH)
+    expect(await privacyOAuthAttempt.run({ ...acceptance, provider: 'github' }, () => consumePrivacyConsent())).toBeNull()
+    expect(await privacyOAuthAttempt.run(acceptance, signIn)).toBe(true)
   })
 
-  it('deja entrar a una cuenta anterior registrada solo por correo', async () => {
-    mocks.get.mockReturnValue(undefined)
-    mocks.findUser.mockResolvedValue({ _id: new ObjectId() })
-
-    const result = await enforcePrivacyAtSignUp(signInParams(googleAccount))
-
-    expect(result).toBe(true)
+  it('solo una creación puede consumir la aceptación vigente, incluso en paralelo', async () => {
+    const now = Date.now()
+    const acceptance = fromNotice(now)
+    const results = await privacyOAuthAttempt.run(acceptance, () => Promise.all([
+      consumePrivacyConsent(), consumePrivacyConsent(),
+    ]))
+    expect(results).toHaveLength(2)
+    expect(results.filter(Boolean)).toEqual([{ privacyAcceptedAt: new Date(now), privacyVersion: PRIVACY_NOTICE_VERSION }])
+    expect(results).toContain(null)
   })
 
-  it('no toca el flujo de credenciales', async () => {
-    const result = await enforcePrivacyAtSignUp(
-      signInParams({ provider: 'credentials', providerAccountId: 'ana@example.com', type: 'credentials' }),
-    )
-
-    expect(result).toBe(true)
-    expect(mocks.get).not.toHaveBeenCalled()
-    expect(mocks.findAccount).not.toHaveBeenCalled()
-  })
-
-  it('tras aceptar, la cuenta nueva se crea y guarda privacyAcceptedAt y privacyVersion', async () => {
-    mocks.get.mockReturnValue({ name: PRIVACY_CONSENT_COOKIE, value: issuePrivacyConsent() })
-    mocks.updateOne.mockResolvedValue({ matchedCount: 1 })
-
-    expect(await enforcePrivacyAtSignUp(signInParams(googleAccount))).toBe(true)
-    await createUserEvent({ user: { id: userId, email: 'ana@example.com' } })
-
-    expect(mocks.findAccount).not.toHaveBeenCalled()
-    expect(mocks.findUser).not.toHaveBeenCalled()
-    expect(mocks.updateOne).toHaveBeenCalledTimes(1)
-    const [filter, update] = mocks.updateOne.mock.calls[0]
-    expect(filter._id.toString()).toBe(userId)
-    expect(update.$set).toEqual({
-      privacyAcceptedAt: expect.any(Date),
-      privacyVersion: PRIVACY_NOTICE_VERSION,
-    })
+  it('rechaza las pruebas caducadas y el formato firmado de la versión anterior', async () => {
+    const now = Date.now()
+    const expired = fromNotice(now - PRIVACY_CONSENT_MAX_AGE * 1000)
+    const oldMac = createHmac('sha256', SECRET).update(`privacy-consent:2026-11-25:${now}`).digest('hex')
+    const old = { ...fromNotice(now), proof: `${now}.${oldMac}` }
+    expect(await privacyOAuthAttempt.run(expired, signIn)).toBe(PRIVACY_ACCEPT_PATH)
+    expect(await privacyOAuthAttempt.run(old, signIn)).toBe(PRIVACY_ACCEPT_PATH)
+    expect(mocks.insertOne).not.toHaveBeenCalled()
   })
 })

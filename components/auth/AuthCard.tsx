@@ -1,7 +1,8 @@
 'use client'
 
-import type { ReactNode } from 'react'
-import { signIn } from 'next-auth/react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
+import { PRIVACY_NOTICE_VERSION } from '@/lib/legal/privacy'
 import { Button } from '@/components/ui/button'
 import { useLocale } from '@/lib/i18n/client'
 
@@ -25,29 +26,53 @@ export function OAuthButtons({
   callbackUrl,
   disabled = false,
   descriptionId,
-  beforeSignIn,
 }: {
   callbackUrl: string
   disabled?: boolean
   descriptionId?: string
-  beforeSignIn?: () => Promise<boolean>
 }) {
   const { t } = useLocale()
+  const ticket = useRef<Promise<string | null> | null>(null)
+  const starting = useRef(false)
+  const [pending, setPending] = useState(false)
+
+  useEffect(() => {
+    ticket.current ??= fetch('/api/privacy-consent', { cache: 'no-store' }).then(async (response) => {
+      if (!response.ok) return null
+      const notice = await response.json()
+      return notice.version === PRIVACY_NOTICE_VERSION && typeof notice.ticket === 'string' ? notice.ticket : null
+    }).catch(() => null)
+  }, [])
 
   async function start(provider: 'google' | 'github') {
-    if (disabled) return
-    // Last chance to persist the consent before leaving for the provider.
-    if (beforeSignIn && !(await beforeSignIn())) return
-    await signIn(provider, { callbackUrl })
+    if (disabled || starting.current) return
+    starting.current = true
+    setPending(true)
+    try {
+      const pageTicket = await ticket.current
+      if (!pageTicket) throw new Error('Privacy notice unavailable')
+      const response = await fetch('/api/privacy-consent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ accepted: true, provider, callbackUrl, ticket: pageTicket, version: PRIVACY_NOTICE_VERSION }),
+      })
+      if (!response.ok) throw new Error('Consent not saved')
+      const { url } = await response.json()
+      window.location.assign(url)
+    } catch {
+      starting.current = false
+      setPending(false)
+      toast.error(t('auth.consentError'))
+    }
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" aria-busy={pending}>
       <Button
         type="button"
         variant="outline"
         className="w-full"
-        disabled={disabled}
+        disabled={disabled || pending}
         aria-describedby={disabled ? descriptionId : undefined}
         onClick={() => start('google')}
       >
@@ -58,7 +83,7 @@ export function OAuthButtons({
         type="button"
         variant="outline"
         className="w-full"
-        disabled={disabled}
+        disabled={disabled || pending}
         aria-describedby={disabled ? descriptionId : undefined}
         onClick={() => start('github')}
       >

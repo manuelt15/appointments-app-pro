@@ -5,7 +5,7 @@ import Credentials from 'next-auth/providers/credentials'
 import { MongoDBAdapter } from '@auth/mongodb-adapter'
 import { clientPromise } from '@/lib/mongodb/client'
 import { authorizeWithPassword } from '@/lib/auth/credentials'
-import { createUserEvent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth-consent'
+import { consumePrivacyConsent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth-consent'
 import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists } from '@/lib/auth/session-user'
 import { authConfig } from './auth.config'
 
@@ -19,8 +19,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   adapter: {
     ...adapter,
-    createUser(user) {
-      const onboarding = { ...user, onboardingWithoutBusiness: true }
+    async createUser(user) {
+      const consent = await consumePrivacyConsent()
+      if (!consent) throw new Error('Current privacy acceptance is required to create an OAuth account')
+      const onboarding = { ...user, ...consent, onboardingWithoutBusiness: true }
       return adapter.createUser!(onboarding)
     },
     async linkAccount(account) {
@@ -54,14 +56,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // que es lo que permite pedir una sesión reciente antes de borrar la cuenta.
     session: sessionWithAuthAge,
   },
-  events: {
-    // OAuth creates the account outside the register form; record the consent
-    // the browser carried through the short-lived cookie.
-    createUser: createUserEvent,
-  },
   providers: [
-    Google,
-    GitHub,
+    Google({ checks: ['pkce', 'state'] }),
+    GitHub({ checks: ['pkce', 'state'] }),
     Credentials({
       credentials: {
         email: { label: 'Email', type: 'email' },
