@@ -14,6 +14,9 @@ Baseline enlaces rotos: 0 (2026-12-06)
 
 ## Última sesión
 
+- [2026-12-10, auditoría AUTH](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-auth.md)
+  — cambios locales; alta por correo sin proveedor y puerta de verificación pendientes.
+
 - [2026-12-06, landing pública y LinkedIn](../tasks/handovers-archive/HANDOVER-2026-12-06-landing-y-linkedin.md)
   — la raíz pasa a ser una landing con vídeo y acciones reales, captura nueva con nombres creíbles
   y tarjeta de previsualización; desplegado y verificado en producción.

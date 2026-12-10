@@ -94,7 +94,8 @@ esta tanda.
 
 - Node.js 20.19+, 22.13+ o 24+ (se recomienda una versión LTS; Node 23 no está
   soportado por todo el toolchain)
-- MongoDB local o MongoDB Atlas
+- MongoDB en replica set (local o Atlas). El alta de negocio y las escrituras
+  de planificación usan transacciones; un `mongod` standalone no las soporta.
 
 ### 2. Variables de entorno
 

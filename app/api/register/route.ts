@@ -73,6 +73,7 @@ export async function POST(request: NextRequest) {
         email,
         password: hashedPassword,
         emailVerified: null,
+        onboardingWithoutBusiness: true,
         createdAt: now,
         updatedAt: now,
         // RegisterSchema only lets the request through when privacyAccepted is

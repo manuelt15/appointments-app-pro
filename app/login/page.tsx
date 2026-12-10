@@ -32,12 +32,16 @@ export default function LoginPage() {
     setConsent(checked)
     // Signing in with OAuth starts on this page but the account is resolved in
     // the callback, so the acceptance has to travel in the short-lived cookie.
-    void fetch('/api/privacy-consent', { method: checked ? 'POST' : 'DELETE' }).catch(() => {})
+    if (!checked) void fetch('/api/privacy-consent', { method: 'DELETE' }).catch(() => {})
   }
 
   async function ensureConsentCookie() {
     try {
-      const response = await fetch('/api/privacy-consent', { method: 'POST' })
+      const response = await fetch('/api/privacy-consent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ accepted: consent }),
+      })
       if (!response.ok) throw new Error('Consent not saved')
       return true
     } catch {

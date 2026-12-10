@@ -5,7 +5,7 @@ import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { ApiKey } from '@/lib/mongodb/models/ApiKey'
 import { SchedulingLock } from '@/lib/mongodb/models/SchedulingLock'
-import { accountId } from './user-record'
+import { accountId, type UserAccountState } from './user-record'
 
 /**
  * La supresión de una cuenta, en el orden que la hace segura y reintentable.
@@ -78,8 +78,8 @@ interface UserRow {
 
 export interface PurgeTarget {
   userId: string
-  /** El negocio del que cuelgan los datos, ya resuelto por quien llama. */
-  businessId: string
+  /** El negocio resuelto, o null solo para un alta marcada que nunca lo tuvo. */
+  businessId: string | null
   /**
    * El `_id` del documento del negocio, cuando todavía existe. La huérfana no
    * lo tiene: sus datos cuelgan de `users.businessId`, pero no hay ficha que
@@ -104,15 +104,17 @@ function lockFilter(businessId: string) {
  * está escrita. No pisa una marca anterior: la hora que se guarda es la del
  * primer intento, no la del último reintento.
  */
-export async function markDeletionStarted(userId: string): Promise<void> {
+export async function markDeletionStarted(userId: string, guard?: { businessId: string | null }): Promise<boolean> {
   const client = await clientPromise
-  await client
-    .db()
-    .collection<UserRow>('users')
-    .updateOne(
-      { _id: accountId(userId), deletionStartedAt: { $exists: false } },
-      { $set: { deletionStartedAt: new Date() } },
-    )
+  const result = await client.db().collection<UserAccountState>('users').updateOne(
+    {
+      _id: accountId(userId),
+      deletionStartedAt: { $exists: false },
+      ...(guard ? { businessId: guard.businessId ?? { $exists: false } } : {}),
+    },
+    { $set: { deletionStartedAt: new Date() } },
+  )
+  return result.matchedCount === 1
 }
 
 /**
@@ -151,6 +153,12 @@ export async function deleteUserRow(userId: string): Promise<void> {
 export async function purgeAccountRecords(target: PurgeTarget): Promise<DeletionCounts> {
   const { userId, businessId, businessObjectId } = target
   const counts: DeletionCounts = { employees: 0, shifts: 0, apiKeys: 0 }
+
+  if (businessId === null) {
+    await deleteAccessGrants(userId)
+    await deleteUserRow(userId)
+    return counts
+  }
 
   // Las vías de acceso van antes que los datos y que la identidad.
   counts.apiKeys = (await ApiKey.deleteMany({ businessId })).deletedCount
@@ -192,16 +200,17 @@ export type PendingDeletionRun = {
  * Idempotente: una cuenta ya cerrada no está marcada y no se vuelve a tocar;
  * repetir el barrido sobre una a medias solo encuentra lo que falte.
  *
- * Si no hay `businessId` que seguir —cuenta anterior a ese campo, con el
- * negocio ya borrado— la cuenta **sigue marcada** (sin acceso) y se declara en
- * `pending`: sus datos no se pueden alcanzar, así que darla por suprimida sería
- * mentir sobre datos personales. Lo mismo si un paso falla.
+ * Sin `businessId`, un alta marcada que nunca tuvo negocio solo necesita
+ * eliminar los accesos y la identidad. Una cuenta anterior no ofrece esa
+ * garantía: sigue marcada y se declara en `pending`. Lo mismo si falla un paso.
  */
 export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
   const db = (await clientPromise).db()
   const users = await db
-    .collection<UserRow>('users')
-    .find({ deletionStartedAt: { $exists: true } }, { projection: { _id: 1, businessId: 1 } })
+    .collection<UserAccountState>('users')
+    .find({ deletionStartedAt: { $exists: true } }, {
+      projection: { _id: 1, businessId: 1, onboardingWithoutBusiness: 1 },
+    })
     .toArray()
 
   const completed: string[] = []
@@ -217,7 +226,7 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
       .lean<{ _id: ObjectId }>()
     const businessId = business?._id.toString() ?? user.businessId ?? null
 
-    if (!businessId) {
+    if (!businessId && !(businessId === null && user.onboardingWithoutBusiness === true)) {
       pending.push(userId)
       console.warn(
         `[account-deletion] ${userId}: supresión pendiente de revisión, sin businessId que seguir. Pendientes: ${PENDING_DELETIONS_QUERY}`,
@@ -229,7 +238,7 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
     // `users.businessId` es una copia: puede apuntar al negocio de otra cuenta
     // (o a una ficha que no es de nadie) y borrar sus datos sería destruir el
     // negocio de un tercero. Se comprueba antes de tocar nada.
-    const claim = business ? { status: 'owned' as const } : await businessClaim(userId, businessId)
+    const claim = !business && businessId ? await businessClaim(userId, businessId) : { status: 'owned' as const }
     if (claim.status === 'foreign') {
       pending.push(userId)
       console.warn(

@@ -8,6 +8,9 @@ vi.mock('@/lib/mongodb/client', () => ({
   clientPromise: Promise.resolve({ db: () => ({ collection: () => ({ findOne }) }) }),
 }))
 
+const consumePasswordAttempt = vi.fn(async () => true)
+vi.mock('./password-limit', () => ({ consumePasswordAttempt, passwordOrigin: () => 'fixture-origin' }))
+
 const { authorizeWithPassword } = await import('./credentials')
 
 const HASH = bcrypt.hashSync('contrasena-larga', 4)
@@ -47,6 +50,14 @@ describe('authorizeWithPassword', () => {
     expect(result).toMatchObject({ id: 'u-1', email: 'Ana@Example.COM' })
   })
 
+  it('reserva presupuesto del origen y de la cuenta en un acceso legítimo', async () => {
+    findOne.mockResolvedValue(user('ana@example.com'))
+    consumePasswordAttempt.mockClear()
+    await authorizeWithPassword({ email: 'ana@example.com', password: 'contrasena-larga' })
+    expect(consumePasswordAttempt).toHaveBeenNthCalledWith(1, expect.anything(), 'origin', expect.any(String))
+    expect(consumePasswordAttempt).toHaveBeenNthCalledWith(2, expect.anything(), 'account', 'u-1')
+  })
+
   it('no devuelve nada con la contrasena equivocada', async () => {
     findOne.mockResolvedValue(user('ana@example.com'))
 
@@ -70,6 +81,17 @@ describe('authorizeWithPassword', () => {
       expect(compare).toHaveBeenCalledTimes(1)
       const [, hash] = compare.mock.calls[0]
       expect(hash).toMatch(/^\$2[aby]\$12\$/)
+    } finally {
+      compare.mockRestore()
+    }
+  })
+
+  it('mantiene el coste para una cuenta sin hash de contraseña utilizable', async () => {
+    findOne.mockResolvedValue({ ...user('ana@example.com'), password: '' })
+    const compare = vi.spyOn(bcrypt, 'compare')
+    try {
+      expect(await authorizeWithPassword({ email: 'ana@example.com', password: 'contrasena-larga' })).toBeNull()
+      expect(compare).toHaveBeenCalledWith('contrasena-larga', expect.stringMatching(/^\$2[aby]\$12\$/))
     } finally {
       compare.mockRestore()
     }

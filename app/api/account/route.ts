@@ -7,7 +7,8 @@ import { connectDB } from '@/lib/mongodb/client'
 import { Business } from '@/lib/mongodb/models/Business'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
-import { userBusinessId } from '@/lib/account/user-record'
+import { userAccountState, userBusinessId } from '@/lib/account/user-record'
+import { hasRecentAuthentication } from '@/lib/auth/session-user'
 import { markDeletionStarted, purgeAccountRecords, businessClaim, PENDING_DELETIONS_QUERY } from '@/lib/account/deletion'
 import { matchesBusinessName } from '@/lib/account/confirmation'
 
@@ -28,19 +29,7 @@ async function ownerBusiness(userId: string) {
   return Business.findOne({ ownerId: userId }).lean<OwnerBusiness>()
 }
 
-// El borrado es irreversible: con una sesión robada no basta con saber el
-// nombre del negocio. Pasada esta ventana desde la autenticación, la ruta pide
-// volver a entrar (`reauth`) y no toca nada.
-const REAUTH_WINDOW_MS = 10 * 60 * 1000
-
-function needsReauth(authAt: unknown) {
-  // Un token sin sello de entrada (emitido antes de que existiera) no puede
-  // demostrar su antigüedad: se trata como no reciente.
-  return typeof authAt !== 'number' || Date.now() - authAt > REAUTH_WINDOW_MS
-}
-
-// Lo que el diálogo de Ajustes necesita antes de borrar: el nombre que hay que
-// escribir y los números reales de lo que se va a perder.
+/** Lo que el diálogo de Ajustes necesita antes de borrar. */
 export async function GET() {
   const session = await auth()
   if (!session?.user?.id) return apiError('Unauthorized', 401)
@@ -86,11 +75,14 @@ export async function DELETE(request: NextRequest) {
   // Antes de tocar nada: el borrado exige haberse autenticado hace menos de
   // diez minutos. Es la guarda que una sesión robada no puede saltarse sabiendo
   // el nombre del negocio.
-  if (needsReauth(session?.user?.authAt)) {
+  if (!hasRecentAuthentication(session?.user?.authAt)) {
     return apiError('Session must be renewed to delete the account', 403, { reason: 'reauth' })
   }
 
   await connectDB()
+  // Leer el puntero antes de buscar negocio, y comprobarlo al marcar. Si el
+  // alta concurrente gana, no se permite borrar un negocio sin confirmar su nombre.
+  const account = await userAccountState(userId)
   const business = await Business.findOne({ ownerId: userId }).lean<OwnerBusiness>()
 
   // Sin negocio no hay nombre que comparar: o se borró a mano, o un intento
@@ -122,23 +114,21 @@ export async function DELETE(request: NextRequest) {
     // (`users.businessId`, escrito al crear el negocio): sin él, empleados,
     // turnos, candados y claves se quedaban colgando y las claves seguían
     // autenticando.
-    businessId = await userBusinessId(userId)
+    businessId = account?.businessId ?? null
   }
 
   // Primero se corta el acceso, sin borrar la identidad: la marca hace que la
   // sesión (`lib/auth/session-user.ts`) y las claves de API traten la cuenta
-  // como inexistente. Si el borrado muere a mitad, la marca sigue ahí y la
-  // limpieza pendiente (`app/api/cron/retention`) puede terminarlo; antes, al
-  // borrar `users` el primero, una muerte a mitad dejaba datos personales que
-  // nadie podía reclamar ni reintentar, porque toda petición daba 401.
-  await markDeletionStarted(userId)
+  // como inexistente. Si el borrado se interrumpe, el cron puede terminarlo.
+  const marked = await markDeletionStarted(userId, business ? undefined : { businessId })
+  if (!marked) return apiError('Account state changed; request deletion again', 409)
 
   if (!businessId) {
-    // Sin `businessId` no hay forma de saber qué cuelga de esta cuenta: puede
-    // ser una cuenta antigua cuyos datos (empleados, turnos, claves, negocio)
-    // siguen en la base sin nada que los relacione. Un 200 con ceros sería una
-    // mentira sobre datos personales, así que se declara pendiente de revisión.
-    // La marca ya está escrita: el acceso está cortado igual.
+    if (businessId === null && account?.onboardingWithoutBusiness === true) {
+      return apiSuccess(await purgeAccountRecords({ userId, businessId: null }))
+    }
+    // Sin puntero ni prueba positiva de que nunca tuvo negocio, el caso es
+    // ambiguo. Se corta el acceso, pero no se informa una supresión completa.
     return apiError('Account deletion is pending review', 409, { reason: 'deletion-pending' })
   }
 
