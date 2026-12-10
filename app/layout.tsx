@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { headers } from 'next/headers'
 import { Geist, Geist_Mono } from 'next/font/google'
 import { ThemeScript, ThemedToaster } from '@/components/layout/theme'
 import { getLocale } from '@/lib/i18n'
@@ -23,10 +24,11 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await getLocale()
+  const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
     <html lang={locale} className={`h-full ${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning>
       <head>
-        <ThemeScript />
+        <ThemeScript nonce={nonce} />
       </head>
       <body className="flex min-h-full flex-col antialiased">
         <LocaleProvider locale={locale}>

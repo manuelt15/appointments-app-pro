@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { parse } from 'date-fns'
 import moment from 'moment-timezone'
 import { AlertTriangle, CalendarDays, Plus, UserPlus } from 'lucide-react'
+import { redirect } from 'next/navigation'
 import { auth } from '@/auth'
 import { Button } from '@/components/ui/button'
 import { getLocale, t } from '@/lib/i18n'
@@ -25,8 +26,10 @@ interface HomeBusiness {
 export default async function HomePage() {
   const locale = await getLocale()
   const session = await auth()
+  // El layout también redirige, pero la página se renderiza en paralelo y no debe fallar antes.
+  if (!session?.user?.id) redirect('/api/session/expired')
   await connectDB()
-  const business = await Business.findOne({ ownerId: session!.user!.id })
+  const business = await Business.findOne({ ownerId: session.user.id })
     .select('_id name timezone')
     .lean<HomeBusiness>()
   const timeZone = business?.timezone ?? 'Europe/Madrid'
