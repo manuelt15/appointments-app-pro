@@ -63,7 +63,9 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/employee
 
   await connectDB()
   const employee = await Employee.findOneAndUpdate(
-    { _id: employeeId, businessId: auth.businessId },
+    // Only live records: an anonymized one must not get personal data written back.
+    // `anonymizedAt: null` also matches documents where the field does not exist.
+    { _id: employeeId, businessId: auth.businessId, isActive: true, anonymizedAt: null },
     parsed.data,
     { new: true }
   )
@@ -75,6 +77,12 @@ export async function DELETE(_req: NextRequest, ctx: RouteContext<'/api/employee
   const locale = requestLocale(_req)
   const auth = await resolveAuth(_req)
   if (!auth) return apiError('Unauthorized', 401)
+
+  // Anonimizar es irreversible y borra datos personales: lo firma una persona de
+  // la cuenta de negocio, no una clave delegada. La clave existe para planificar
+  // turnos y no distingue permisos (ver lib/api/auth.ts), asi que aqui se exige
+  // sesion en vez de confiar en el alcance de la clave.
+  if (auth.authType !== 'session') return apiError(t(locale, 'employees.error.sessionRequired'), 403)
 
   const employeeId = await parseEmployeeId(ctx)
   if (!employeeId) return apiError(t(locale, 'shifts.error.notFound'), 404)

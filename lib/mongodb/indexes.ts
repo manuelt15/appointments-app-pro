@@ -52,9 +52,14 @@ export function isDuplicateKeyError(error: unknown): boolean {
 }
 
 export function describeDuplicates(duplicates: DuplicateEmail[]): string {
+  // Este mensaje acaba en el registro del servidor (lib/mongodb/client.ts), fuera
+  // de la base y de su flujo de borrado: por eso no lleva ni las direcciones ni
+  // un hash suyo, que seguiría siendo dato personal pseudonimizado y a la vista
+  // de quien lea los logs. Solo van los recuentos. Las direcciones concretas se
+  // consultan con `findDuplicateEmails`, contra la base y con acceso restringido.
   const sample = duplicates
     .slice(0, 5)
-    .map(({ email, count }) => `${email} x${count}`)
+    .map(({ count }) => `${count}x`)
     .join(', ')
   const rest = duplicates.length > 5 ? `, and ${duplicates.length - 5} more` : ''
   return `${duplicates.length} email(s) repeated in users: ${sample}${rest}`

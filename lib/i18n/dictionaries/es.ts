@@ -290,8 +290,8 @@ export const es = {
   'privacy.draftBody':
     'El texto está escrito, pero nadie con formación jurídica lo ha revisado todavía y los corchetes ([RESPONSABLE LEGAL], [NIF], [DIRECCIÓN] y [EMAIL DE CONTACTO]) siguen sin rellenar. Los dos pasos antes de abrir el servicio al público: sustituir esos cuatro valores y pasar una revisión legal. Hasta entonces, trata esta página como un borrador.',
   'privacy.healthBody':
-    '**Datos de salud.** El tipo de turno sick_leave revela que un empleado está de baja por enfermedad, y eso son datos de salud según el art. 9 del RGPD. Base jurídica: el art. 9.2.b del RGPD, cumplir las obligaciones y ejercer los derechos del responsable en el ámbito del Derecho laboral, porque el negocio necesita saber quién no puede cubrir un turno. Solo lo ve la cuenta de negocio a la que pertenece el empleado, no se comparte con nadie más y no se guarda ningún detalle clínico: ni diagnóstico, ni parte médico, ni duración más allá de las fechas del turno.',
-  'privacy.lastUpdated': 'Última actualización: 25 de noviembre de 2026.',
+    '**Datos de salud.** El tipo de turno sick_leave revela que un empleado está de baja por enfermedad, y eso son datos de salud según el art. 9 del RGPD. Base jurídica: el art. 9.2.b del RGPD, cumplir las obligaciones y ejercer los derechos del responsable en el ámbito del Derecho laboral, porque el negocio necesita saber quién no puede cubrir un turno. Solo lo ve la cuenta de negocio a la que pertenece el empleado. La aplicación no pide parte médico ni diagnóstico: el campo de notas es texto libre que escribe el negocio, y las claves de API que se usan para planificar reciben los turnos sin esas notas.',
+  'privacy.lastUpdated': 'Última actualización: 10 de diciembre de 2026.',
   'privacy.backPrefix': 'Volver a ',
   'privacy.backLink': 'entrar',
   'privacy.backSuffix': '.',
@@ -398,6 +398,8 @@ export const es = {
   'employees.removeConfirm': 'Quitar empleado',
   'employees.removed': 'Empleado quitado',
   'employees.removeError': 'No se ha podido quitar al empleado',
+  'employees.error.sessionRequired':
+    'Quitar a un empleado exige una sesión de la cuenta de negocio: una clave de API no puede anonimizar su ficha.',
   'employees.backToList': 'Volver a empleados',
   'employees.backToEmployee': 'Volver al empleado',
   'employees.editTitle': 'Editar a {name}',
@@ -542,6 +544,8 @@ export const es = {
   'shifts.error.endAfterStart': 'La hora de fin tiene que ser posterior a la de inicio',
   'shifts.error.saveFailed': 'No se ha podido guardar el turno',
   'shifts.error.deleteFailed': 'No se ha podido borrar el turno',
+  'shifts.error.pastLocked':
+    'Los turnos que ya han terminado forman el registro de jornada y se conservan cuatro años: no se pueden borrar. Se pueden corregir.',
   'shifts.error.employeeNotFound': 'Empleado no encontrado',
   'shifts.error.notFound': 'No encontrado',
   'shifts.error.conflict': 'Este empleado ya tiene un turno en ese tramo',

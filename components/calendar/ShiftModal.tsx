@@ -153,7 +153,12 @@ export default function ShiftModal({ shift, defaultStart, defaultEnd, defaultEmp
     setLoading(true)
     try {
       const response = await fetch(`/api/shifts/${encodeURIComponent(shift._id)}`, { method: 'DELETE' })
-      if (!response.ok) throw new Error(t('shifts.error.deleteFailed'))
+      // El servidor explica por que no se borra (un turno ya cerrado forma parte
+      // del registro de jornada); sin esto el usuario solo veia un fallo generico.
+      if (!response.ok) {
+        const data = await response.json().catch(() => null)
+        throw new Error(data?.error ?? t('shifts.error.deleteFailed'))
+      }
 
       toast.success(t('shifts.saved.deleted'))
       onSaved()

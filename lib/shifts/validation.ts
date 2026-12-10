@@ -59,12 +59,21 @@ export const CreateShiftSchema = z.object({
   { message: 'End time must be after start time', path: ['endTime'] }
 )
 
+// Motivo de una correccion: no forma parte del turno, se guarda junto a la
+// version anterior en `corrections` para que se sepa por que se cambio.
+const CORRECTION_REASON_MAX_LENGTH = 300
+
 export const UpdateShiftSchema = z.object({
   employeeId: employeeIdField.optional(),
   startTime: shiftFields.startTime.optional(),
   endTime: shiftFields.endTime.optional(),
   type: shiftFields.type.optional(),
   notes: shiftFields.notes,
+  reason: z
+    .string()
+    .trim()
+    .max(CORRECTION_REASON_MAX_LENGTH, `Reason cannot exceed ${CORRECTION_REASON_MAX_LENGTH} characters`)
+    .optional(),
 }).refine(
   ({ startTime, endTime }) => !startTime || !endTime || isValidTimeRange(startTime, endTime),
   { message: 'End time must be after start time', path: ['endTime'] }
