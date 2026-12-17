@@ -13,11 +13,11 @@ beforeEach(() => {
   handlers.POST.mockReset().mockResolvedValue(new Response('ok'))
 })
 
-const req = (method: string, ip?: string) =>
-  new NextRequest('https://example.test/api/auth/signin/google', { method, headers: ip ? { 'x-real-ip': ip } : {} })
+const req = (method: string, ip?: string, path = 'signin/google') =>
+  new NextRequest(`https://example.test/api/auth/${path}`, { method, headers: ip ? { 'x-real-ip': ip } : {} })
 
 describe('/api/auth/[...nextauth]', () => {
-  it('el POST corta con 429 y Retry-After al pasar el limite sin llegar a Auth.js', async () => {
+  it('el POST de signin corta con 429 y Retry-After al pasar el limite sin llegar a Auth.js', async () => {
     for (let i = 0; i < AUTH_LIMIT; i++) expect((await POST(req('POST', '7.7.7.7'))).status).toBe(200)
     handlers.POST.mockClear()
     const blocked = await POST(req('POST', '7.7.7.7'))
@@ -26,6 +26,21 @@ describe('/api/auth/[...nextauth]', () => {
     expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0)
     expect(handlers.POST).not.toHaveBeenCalled()
     expect((await POST(req('POST', '8.8.8.8'))).status).toBe(200)
+  })
+
+  it('agotado el cupo de signin, signout, session y csrf de esa IP no dan 429', async () => {
+    for (let i = 0; i <= AUTH_LIMIT; i++) await POST(req('POST', '7.7.7.7'))
+    expect((await POST(req('POST', '7.7.7.7'))).status).toBe(429)
+    for (const path of ['signout', 'session', 'csrf']) {
+      handlers.POST.mockClear()
+      expect((await POST(req('POST', '7.7.7.7', path))).status).toBe(200)
+      expect(handlers.POST).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('hacer signout muchas veces no gasta el cupo de signin', async () => {
+    for (let i = 0; i < AUTH_LIMIT + 10; i++) expect((await POST(req('POST', '7.7.7.7', 'signout'))).status).toBe(200)
+    expect((await POST(req('POST', '7.7.7.7'))).status).toBe(200)
   })
 
   it('el GET (callback de OAuth) nunca se limita', async () => {

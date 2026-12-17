@@ -3,7 +3,11 @@ import { NextRequest } from 'next/server'
 import { PRIVACY_CONSENT_COOKIE, PRIVACY_CONSENT_MAX_AGE, PRIVACY_NOTICE_VERSION } from '@/lib/legal/privacy'
 import { PRIVACY_NOTICE_TICKET_COOKIE } from '@/lib/legal/privacy-consent'
 import { AUTH_LIMIT, resetRateLimits } from '@/lib/security/rate-limit'
-import { GET, POST } from './route'
+import { GET as getTicket, POST } from './route'
+
+// El GET no lee la peticion (no hay limite). Los tests se la pasan igualmente,
+// con IP, para que un limitador futuro por IP se vea en rojo.
+const GET = getTicket as unknown as (request: NextRequest) => ReturnType<typeof getTicket>
 
 const signIn = vi.hoisted(() => vi.fn())
 vi.mock('@/auth', () => ({ signIn }))
@@ -63,14 +67,12 @@ describe('/api/privacy-consent', () => {
 })
 
 describe('/api/privacy-consent: limite por IP', () => {
-  it('el GET corta con 429 y Retry-After al pasar el limite, y otra IP sigue pasando', () => {
-    for (let i = 0; i < AUTH_LIMIT; i++) expect(GET(opening('7.7.7.7')).status).toBe(200)
-    const blocked = GET(opening('7.7.7.7'))
-    expect(blocked.status).toBe(429)
-    expect(blocked.headers.get('cache-control')).toBe('no-store')
-    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0)
-    expect(blocked.cookies.get(PRIVACY_NOTICE_TICKET_COOKIE)).toBeUndefined()
-    expect(GET(opening('8.8.8.8')).status).toBe(200)
+  it('el GET nunca se limita: 100 seguidos de la misma IP dan 200 y con ticket', () => {
+    for (let i = 0; i < 100; i++) {
+      const response = GET(opening('7.7.7.7'))
+      expect(response.status).toBe(200)
+      expect(response.cookies.get(PRIVACY_NOTICE_TICKET_COOKIE)?.value).toBeTruthy()
+    }
   })
 
   it('el POST corta con 429 antes de iniciar OAuth', async () => {
@@ -97,11 +99,9 @@ describe('/api/privacy-consent: limite por IP', () => {
     for (let i = 0; i < AUTH_LIMIT + 5; i++) expect(GET(opening()).status).toBe(200)
   })
 
-  it('agotar el GET de una IP no bloquea el POST de esa misma IP', async () => {
+  it('el GET sigue entregando ticket aunque el POST de esa IP este agotado', async () => {
     const { ticket } = await GET(opening()).json()
-    for (let i = 0; i < AUTH_LIMIT; i++) expect(GET(opening('7.7.7.7')).status).toBe(200)
-    expect(GET(opening('7.7.7.7')).status).toBe(429)
-    const accepted = await POST(new NextRequest('https://example.test/api/privacy-consent', {
+    const accept = () => new NextRequest('https://example.test/api/privacy-consent', {
       method: 'POST',
       headers: {
         origin: 'https://example.test',
@@ -110,7 +110,9 @@ describe('/api/privacy-consent: limite por IP', () => {
         cookie: `${PRIVACY_NOTICE_TICKET_COOKIE}=${ticket}`,
       },
       body: JSON.stringify({ accepted: true, provider: 'google', version: PRIVACY_NOTICE_VERSION, ticket }),
-    }))
-    expect(accepted.status).toBe(200)
+    })
+    for (let i = 0; i < AUTH_LIMIT; i++) await POST(accept())
+    expect((await POST(accept())).status).toBe(429)
+    expect(GET(opening('7.7.7.7')).status).toBe(200)
   })
 })

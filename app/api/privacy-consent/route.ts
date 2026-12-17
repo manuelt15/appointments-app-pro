@@ -13,9 +13,11 @@ const cookieOptions = {
   maxAge: PRIVACY_CONSENT_MAX_AGE,
 }
 
-export function GET(request: NextRequest) {
-  const limited = limitByIp(request, 'consent-get')
-  if (limited) return limited
+// Sin limite por IP a proposito: si esta peticion devuelve 429, AuthCard memoriza
+// el fallo y la pantalla de login se queda sin ticket hasta recargar, y una IP
+// publica compartida dejaria a todos sin entrar. Se limita el POST, que es el
+// que inicia OAuth.
+export function GET() {
   const ticket = issuePrivacyNoticeTicket()
   if (!ticket) return apiError('Privacy acceptance unavailable', 503)
   const response = NextResponse.json({ ticket, version: PRIVACY_NOTICE_VERSION }, { headers: { 'Cache-Control': 'no-store' } })
