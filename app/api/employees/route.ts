@@ -36,6 +36,8 @@ export async function POST(request: NextRequest) {
   const locale = requestLocale(request)
   const auth = await resolveAuth(request)
   if (!auth) return apiError('Unauthorized', 401)
+  // Crear fichas escribe datos personales: solo sesion, como DELETE. El MCP no usa esta ruta.
+  if (auth.authType !== 'session') return apiError(t(locale, 'employees.error.sessionRequired'), 403)
 
   const json = await readJson(request)
   if (!json.ok) return apiError(t(locale, 'shifts.error.invalidBody'), 400)

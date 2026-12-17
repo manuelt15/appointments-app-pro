@@ -55,6 +55,9 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/employee
   const locale = requestLocale(request)
   const auth = await resolveAuth(request)
   if (!auth) return apiError('Unauthorized', 401)
+  // Crear o editar fichas escribe datos personales: lo hace una persona de la
+  // cuenta, no la clave delegada (mismo criterio que DELETE). El MCP no usa estas rutas.
+  if (auth.authType !== 'session') return apiError(t(locale, 'employees.error.sessionRequired'), 403)
 
   const json = await readJson(request)
   if (!json.ok) return apiError(t(locale, 'shifts.error.invalidBody'), 400)

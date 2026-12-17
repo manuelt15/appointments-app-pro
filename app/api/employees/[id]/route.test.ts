@@ -177,6 +177,16 @@ describe('app/api/employees/[id] con el id de la URL en mayusculas', () => {
     )
   })
 
+  it('PUT con una clave de API responde 403 y no escribe la ficha', async () => {
+    vi.mocked(resolveAuth).mockResolvedValue({ businessId: 'b1', authType: 'api_key' })
+
+    const response = await PUT(request('PUT', { fullName: 'Ana', email: 'x@example.com' }), context(UPPER_ID))
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ success: false, error: expect.stringContaining('sesión') })
+    expect(employeeFindOneAndUpdate).not.toHaveBeenCalled()
+  })
+
   it('PUT sobre una ficha anonimizada o inactiva responde 404 y no escribe datos', async () => {
     employeeFindOneAndUpdate.mockResolvedValueOnce(null)
 

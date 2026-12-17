@@ -72,6 +72,16 @@ describe('POST /api/employees', () => {
     vi.mocked(Employee.create).mockReset()
   })
 
+  it('con una clave de API responde 403 y no crea el empleado', async () => {
+    vi.mocked(resolveAuth).mockResolvedValue({ businessId: 'b1', authType: 'api_key' })
+
+    const response = await POST(post(JSON.stringify({ fullName: 'Ana', email: 'ana@example.com' })))
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ success: false, error: expect.stringContaining('sesión') })
+    expect(Employee.create).not.toHaveBeenCalled()
+  })
+
   it('responde 400 a un cuerpo que no es JSON, sin crear el empleado', async () => {
     const response = await POST(post('{'))
 
