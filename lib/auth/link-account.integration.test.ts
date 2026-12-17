@@ -82,11 +82,18 @@ import { emptyTestDatabase } from '@/lib/mongodb/test-database'
 // El callback `jwt` lee la cookie vigente (`next/headers`) para conservar `sid` y
 // `authAt` en un vínculo: fuera de una petición no hay cookie, así que se
 // sustituye por el token que corresponde a la sesión de prueba.
-vi.mock('next/headers', () => ({ cookies: async () => ({ toString: () => '' }) }))
-vi.mock('@/lib/auth/session-cookie', () => ({
-  readSessionToken: async () =>
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ toString: () => '' }),
+  headers: async () => new Headers(),
+}))
+vi.mock('@/lib/auth/session-cookie', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/session-cookie')>()),
+  resolveSessionCookie: async () =>
     current.session
-      ? { id: current.session.user.id, authAt: current.session.user.authAt, sid: 'sid-integracion' }
+      ? {
+          isLink: true,
+          valid: { sid: 'sid-integracion', authAt: current.session.user.authAt, userId: current.session.user.id },
+        }
       : null,
 }))
 
