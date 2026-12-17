@@ -1,6 +1,11 @@
 import { ObjectId } from 'mongodb'
+import { randomUUID } from 'node:crypto'
 import type { NextAuthConfig } from 'next-auth'
 import { clientPromise } from '@/lib/mongodb/client'
+import { SESSION_MAX_AGE_SECONDS } from '@/lib/auth/session-lifetime'
+
+// Colección de `RevokedSession` (lib/mongodb/models/RevokedSession.ts).
+const REVOKED_SESSIONS_COLLECTION = 'revokedsessions'
 
 type JwtParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['jwt']>>[0]
 type SessionParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['session']>>[0]
@@ -62,6 +67,10 @@ export async function jwtWithExistenceCheck(
 ) {
   if (user) {
     token.id = user.id
+    // Identificador propio de ESTA sesión. No se usa `jti`: Auth.js lo vuelve a
+    // generar cada vez que reescribe la cookie, así que una copia hecha antes
+    // de la última renovación llevaría un `jti` distinto al que se revoca.
+    token.sid = randomUUID()
     // Una vuelta OAuth sobre la misma cuenta puede ser una vinculación, no
     // una autenticación nueva. Auth.js entrega `user` en los dos casos.
     token.authAt = previousOAuthUser && previousOAuthUser.id === user.id
@@ -71,9 +80,47 @@ export async function jwtWithExistenceCheck(
   // Only present at sign-in; kept in the token so the UI can say how the user signed in.
   if (account) token.provider = account.provider
 
+  // Sesión cerrada a propósito (events.signOut en auth.ts): solo esa, otras
+  // sesiones del mismo usuario siguen. Primero y por `_id`: es la consulta más
+  // barata y, si está revocada, no hace falta mirar la cuenta.
+  if (typeof token.sid === 'string' && !user && (await isSessionRevoked(token.sid))) return null
+  // Token anterior a `sid`: sigue valiendo hasta caducar (no se fuerza un nuevo
+  // inicio a todos los usuarios) y recibe aquí su sid, así que desde su próxima
+  // renovación ya se puede cerrar. Una copia de antes de esta renovación no es
+  // revocable: caduca como mucho en SESSION_MAX_AGE_SECONDS.
+  if (typeof token.id === 'string' && typeof token.sid !== 'string') token.sid = randomUUID()
+
   if (typeof token.id === 'string' && !(await userStillExists(token.id))) return null
 
   return token
+}
+
+export async function revokeSessionOnSignOut(message: object): Promise<void> {
+  const token = (message as { token?: { id?: unknown; sid?: unknown } | null }).token
+  if (typeof token?.sid !== 'string') return
+  const client = await clientPromise
+  await client
+    .db()
+    .collection<{ _id: string; userId?: string; expiresAt: Date }>(REVOKED_SESSIONS_COLLECTION)
+    .updateOne(
+      { _id: token.sid },
+      {
+        $setOnInsert: {
+          userId: typeof token.id === 'string' ? token.id : undefined,
+          expiresAt: new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000),
+        },
+      },
+      { upsert: true },
+    )
+}
+
+async function isSessionRevoked(sid: string): Promise<boolean> {
+  const client = await clientPromise
+  const row = await client
+    .db()
+    .collection<{ _id: string }>(REVOKED_SESSIONS_COLLECTION)
+    .findOne({ _id: sid }, { projection: { _id: 1 } })
+  return row !== null
 }
 
 /**

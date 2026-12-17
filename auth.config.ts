@@ -1,8 +1,9 @@
 import type { NextAuthConfig } from 'next-auth'
+import { SESSION_MAX_AGE_SECONDS } from '@/lib/auth/session-lifetime'
 
 export const authConfig = {
   providers: [],
-  session: { strategy: 'jwt' },
+  session: { strategy: 'jwt', maxAge: SESSION_MAX_AGE_SECONDS },
   callbacks: {
     jwt({ token, user, account }) {
       if (user) token.id = user.id

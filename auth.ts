@@ -4,7 +4,7 @@ import GitHub from 'next-auth/providers/github'
 import { MongoDBAdapter } from '@auth/mongodb-adapter'
 import { connectMongoClient } from '@/lib/mongodb/client'
 import { consumePrivacyConsent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth-consent'
-import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists } from '@/lib/auth/session-user'
+import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists, revokeSessionOnSignOut } from '@/lib/auth/session-user'
 import { authConfig } from './auth.config'
 
 const adapter = MongoDBAdapter(connectMongoClient)
@@ -56,4 +56,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Google({ checks: ['pkce', 'state'] }),
     GitHub({ checks: ['pkce', 'state'] }),
   ],
+  events: {
+    // Auth.js lo emite en el servidor al cerrar sesión, con el token que
+    // llevaba la cookie. Apunta SOLO esa sesión como revocada (por su `sid`)
+    // hasta que habría caducado; las demás del mismo usuario siguen. Si la
+    // escritura falla, Auth.js lo registra y borra igualmente la cookie del
+    // navegador, pero una copia del token seguiría valiendo hasta caducar.
+    signOut: revokeSessionOnSignOut,
+  },
 })
