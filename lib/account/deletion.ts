@@ -160,11 +160,12 @@ export async function deleteUserRow(userId: string): Promise<void> {
 /**
  * Barrido completo de un negocio y su cuenta, con la identidad al final de todo.
  *
- * Dos barridos de claves y candados: el segundo, justo antes de borrar la
- * identidad, alcanza una clave que se colara en un `POST /api/api-keys` ya
- * autorizado mientras se limpiaba. La fila de `users` se borra después de ese
- * segundo barrido: si falla, la cuenta sigue marcada y la tarea programada
- * puede terminar el trabajo en la pasada siguiente.
+ * Dos barridos de claves, candados y empleados: el segundo, justo antes de
+ * borrar la identidad, alcanza una clave o un empleado que se colaran en un
+ * `POST /api/api-keys` o `POST /api/employees` ya autorizados mientras se
+ * limpiaba. La fila de `users` se borra después de ese segundo barrido: si
+ * falla, la cuenta sigue marcada y la tarea programada puede terminar el
+ * trabajo en la pasada siguiente.
  * Idempotente: repetirlo solo devuelve ceros.
  */
 export async function purgeAccountRecords(target: PurgeTarget): Promise<DeletionCounts> {
@@ -198,6 +199,9 @@ export async function purgeAccountRecords(target: PurgeTarget): Promise<Deletion
 
   counts.apiKeys += (await ApiKey.deleteMany({ businessId })).deletedCount
   await SchedulingLock.deleteMany(lockFilter(businessId))
+  // Un alta de empleado ya autorizada puede colarse entre el primer barrido y
+  // el borrado de la identidad: se repite para no dejar la ficha huérfana.
+  counts.employees += (await Employee.deleteMany({ businessId })).deletedCount
 
   // La identidad, la última. Hasta aquí la marca es lo que permite reintentar.
   await deleteUserRow(userId)
@@ -277,4 +281,122 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
   }
 
   return { completed, pending }
+}
+
+const ORPHAN_EMPLOYEE_AGE_MS = 15 * 60 * 1000
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i
+
+export type OrphanEmployeeRun =
+  | { mode: 'simulacion'; wouldDelete: number }
+  | { mode: 'aplicar'; deleted: number }
+
+type PointerClass =
+  | { kind: 'none' }
+  | { kind: 'atypical' }
+  | { kind: 'canonical'; id: string }
+
+/**
+ * Normaliza un `businessId` BSON a cadena canónica: un ObjectId o una cadena
+ * de 24 hex (sin distinguir mayúsculas) apuntan al mismo negocio. Ausente,
+ * `null` o `''` son «sin puntero»; cualquier otro formato o tipo es atípico.
+ */
+function classifyBusinessPointer(value: unknown): PointerClass {
+  if (value === undefined || value === null || value === '') return { kind: 'none' }
+  if (typeof value === 'string') {
+    return OBJECT_ID_HEX.test(value)
+      ? { kind: 'canonical', id: value.toLowerCase() }
+      : { kind: 'atypical' }
+  }
+  if (typeof value === 'object') {
+    const candidate = value as { toHexString?: unknown }
+    if (typeof candidate.toHexString === 'function') {
+      const hex = (candidate.toHexString as () => string)()
+      if (typeof hex === 'string' && OBJECT_ID_HEX.test(hex)) {
+        return { kind: 'canonical', id: hex.toLowerCase() }
+      }
+    }
+  }
+  return { kind: 'atypical' }
+}
+
+/**
+ * Reconciliador de fichas huérfanas: empleados cuyo `businessId` no corresponde
+ * a ningún `Business` existente y que ya tienen más de 15 minutos. El margen
+ * deja fuera un alta en curso que todavía no ha confirmado su negocio.
+ *
+ * Primero se calcula la lista de `_id` candidatos con el driver (sin cast de
+ * Mongoose sobre `businessId`); la simulación cuenta esa misma lista y la
+ * purga borra exactamente `deleteMany({ _id: { $in: lista } })`, nunca por
+ * `businessId`. Por defecto solo simula y lo deja en el log; el borrado masivo
+ * solo ocurre cuando `ORPHAN_EMPLOYEES_PURGE` vale exactamente `'aplicar'`,
+ * porque las escrituras masivas en producción las autoriza Manuel.
+ */
+export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<OrphanEmployeeRun> {
+  const apply = process.env.ORPHAN_EMPLOYEES_PURGE === 'aplicar'
+  const cutoff = new Date(now.getTime() - ORPHAN_EMPLOYEE_AGE_MS)
+  const db = (await clientPromise).db()
+  const employees = db.collection<{ _id: ObjectId; businessId?: unknown; createdAt?: Date }>(
+    'employees',
+  )
+  const old = await employees
+    .find({ createdAt: { $lt: cutoff } }, { projection: { _id: 1, businessId: 1 } })
+    .toArray()
+
+  const pointers = old.map((doc) => classifyBusinessPointer(doc.businessId))
+  const canonicalIds = Array.from(
+    new Set(
+      pointers
+        .filter((pointer): pointer is { kind: 'canonical'; id: string } => pointer.kind === 'canonical')
+        .map((pointer) => pointer.id),
+    ),
+  )
+
+  const live = new Set<string>()
+  if (canonicalIds.length > 0) {
+    const lookup: Array<ObjectId | string> = []
+    for (const id of canonicalIds) {
+      lookup.push(new ObjectId(id), id)
+    }
+    const existing = await db
+      .collection<{ _id: ObjectId | string }>('businesses')
+      .find({ _id: { $in: lookup } }, { projection: { _id: 1 } })
+      .toArray()
+    for (const business of existing) {
+      const key = classifyBusinessPointer(business._id)
+      if (key.kind === 'canonical') live.add(key.id)
+    }
+  }
+
+  const candidateIds: ObjectId[] = []
+  let missingBusiness = 0
+  let noPointer = 0
+  let atypical = 0
+
+  old.forEach((doc, index) => {
+    const pointer = pointers[index]
+    if (pointer.kind === 'none') {
+      noPointer += 1
+      candidateIds.push(doc._id)
+      return
+    }
+    if (pointer.kind === 'atypical') {
+      atypical += 1
+      candidateIds.push(doc._id)
+      return
+    }
+    if (live.has(pointer.id)) return
+    missingBusiness += 1
+    candidateIds.push(doc._id)
+  })
+
+  const total = candidateIds.length
+  if (!apply) {
+    console.info(
+      `[orphan-employees] simulacion: ${total} fichas huerfanas de mas de 15 minutos (negocio inexistente: ${missingBusiness}, sin puntero: ${noPointer}, atipico: ${atypical}); para borrarlas, ORPHAN_EMPLOYEES_PURGE=aplicar`,
+    )
+    return { mode: 'simulacion', wouldDelete: total }
+  }
+  if (total === 0) return { mode: 'aplicar', deleted: 0 }
+  const result = await employees.deleteMany({ _id: { $in: candidateIds } })
+  return { mode: 'aplicar', deleted: result.deletedCount }
 }

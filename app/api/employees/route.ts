@@ -6,7 +6,9 @@ import { readJson } from '@/lib/api/json'
 import { requestLocale } from '@/lib/i18n/request'
 import { t } from '@/lib/i18n/translate'
 import { connectDB } from '@/lib/mongodb/client'
+import { Business } from '@/lib/mongodb/models/Business'
 import { Employee } from '@/lib/mongodb/models/Employee'
+import { userStillExists } from '@/lib/auth/session-user'
 import { isCalendarDate } from '@/lib/shifts/calendar-date'
 import { employeeEmail, employeeName } from '@/lib/employees/fields'
 import { planningEmployees } from '@/lib/employees/planning'
@@ -46,6 +48,16 @@ export async function POST(request: NextRequest) {
 
   await connectDB()
   const employee = await Employee.create({ ...parsed.data, businessId: auth.businessId })
+
+  // El borrado de la cuenta pudo empezar entre la autorización y el alta: si el
+  // negocio ya no existe o el dueño está marcado para supresión, esta ficha
+  // nacería huérfana fuera del barrido. Se deshace y se responde 409.
+  const businessAlive = await Business.exists({ _id: auth.businessId })
+  const ownerAlive = auth.userId ? await userStillExists(auth.userId) : false
+  if (!businessAlive || !ownerAlive) {
+    await Employee.deleteOne({ _id: employee._id })
+    return apiError('Account deletion is in progress', 409, { reason: 'deletion-pending' })
+  }
 
   return apiSuccess(employee, 201)
 }

@@ -409,6 +409,33 @@ describe('DELETE /api/account', () => {
     expect(mocks.accountsDeleteMany).toHaveBeenCalledTimes(2)
   })
 
+  it('barre empleados otra vez al final: el alta que se cuela durante el borrado también cae y se cuenta', async () => {
+    // Un `POST /api/employees` ya autorizado crea una ficha entre el primer
+    // barrido y el borrado de la identidad. El segundo barrido tiene que
+    // alcanzarla y sumarla a lo borrado.
+    mocks.apiKeyDeleteMany.mockResolvedValue({ deletedCount: 0 })
+    mocks.shiftDeleteMany.mockResolvedValue({ deletedCount: 0 })
+    mocks.employeeDeleteMany
+      .mockResolvedValueOnce({ deletedCount: 2 })
+      .mockResolvedValueOnce({ deletedCount: 1 })
+
+    const response = await DELETE(deleteRequest())
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 3, shifts: 0, apiKeys: 0 },
+    })
+    expect(mocks.employeeDeleteMany).toHaveBeenCalledTimes(2)
+    expect(mocks.employeeDeleteMany.mock.calls[1][0]).toEqual({ businessId: BUSINESS_ID.toString() })
+    expect(mocks.employeeDeleteMany.mock.invocationCallOrder[1]).toBeGreaterThan(
+      mocks.businessDeleteOne.mock.invocationCallOrder[0],
+    )
+    expect(mocks.employeeDeleteMany.mock.invocationCallOrder[1]).toBeLessThan(
+      mocks.usersDeleteOne.mock.invocationCallOrder[0],
+    )
+  })
+
   it('barre otra vez al final: la clave que se cuela tras el primer barrido también cae', async () => {
     // Secuencia que señaló el gate: un `POST /api/api-keys` ya autorizado entra
     // entre el primer barrido y el borrado de la cuenta. Si la limpieza se
@@ -547,7 +574,7 @@ describe('DELETE /api/account', () => {
     expect(second.status).toBe(200)
     expect(await second.json()).toEqual({ success: true, data: { employees: 0, shifts: 0, apiKeys: 0 } })
     expect(mocks.usersDeleteOne).toHaveBeenCalledTimes(2)
-    expect(mocks.employeeDeleteMany).toHaveBeenCalledTimes(2)
+    expect(mocks.employeeDeleteMany).toHaveBeenCalledTimes(4)
   })
 })
 
