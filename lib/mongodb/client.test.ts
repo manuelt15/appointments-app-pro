@@ -58,4 +58,14 @@ describe('lib/mongodb/client: reintento tras un rechazo', () => {
     await expect(clientPromise).resolves.toBeDefined()
     expect(mocks.clientConnect).toHaveBeenCalledTimes(2)
   })
+
+  it('connectMongoClient reutiliza la conexion viva sin volver a conectar', async () => {
+    const { connectMongoClient } = await loadClient()
+
+    const first = await connectMongoClient()
+    const second = await connectMongoClient()
+
+    expect(second).toBe(first)
+    expect(mocks.clientConnect).toHaveBeenCalledTimes(1)
+  })
 })
