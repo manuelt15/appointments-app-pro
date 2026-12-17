@@ -52,7 +52,6 @@ const FOREIGN_BUSINESS = new ObjectId().toHexString()
 const ORPHAN_BUSINESS = new ObjectId().toHexString()
 const LIVE_BUSINESS = new ObjectId().toHexString()
 const NOW = new Date('2026-12-17T12:00:00.000Z')
-const CUTOFF = new Date('2026-12-17T11:45:00.000Z')
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -156,8 +155,9 @@ describe('reconcileOrphanEmployees', () => {
     mocks.businessesFind.mockReturnValue({ toArray: async () => rows })
   }
 
-  it('sin ORPHAN_EMPLOYEES_PURGE simula por clase con la misma lista de _id y sin borrar', async () => {
+  it('sin ORPHAN_EMPLOYEES_PURGE simula por clase y separa lo que solo se informa', async () => {
     const ids = [
+      new ObjectId(),
       new ObjectId(),
       new ObjectId(),
       new ObjectId(),
@@ -170,6 +170,7 @@ describe('reconcileOrphanEmployees', () => {
       oldDoc({ _id: ids[2], businessId: null }),
       oldDoc({ _id: ids[3], businessId: '' }),
       oldDoc({ _id: ids[4], businessId: 'no-es-un-objectid' }),
+      { _id: ids[5], businessId: ORPHAN_BUSINESS },
     ])
     businessesReturn([])
     const info = vi.spyOn(console, 'info').mockImplementation(() => {})
@@ -183,33 +184,45 @@ describe('reconcileOrphanEmployees', () => {
       info.mockRestore()
     }
 
-    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 5 })
-    expect(mocks.employeesFind).toHaveBeenCalledWith(
-      { createdAt: { $lt: CUTOFF } },
-      expect.anything(),
-    )
+    expect(run).toEqual({
+      mode: 'simulacion',
+      wouldDelete: 4,
+      wouldDeleteByClass: { negocioInexistente: 1, sinPuntero: 3 },
+      review: { atypical: 1, missingDate: 1 },
+    })
+    expect(mocks.employeesFind).toHaveBeenCalledWith({}, expect.anything())
     expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
-    expect(logged).toContain('[orphan-employees] simulacion: 5 fichas huerfanas de mas de 15 minutos')
+    expect(logged).toContain('[orphan-employees] simulacion: 4 fichas huerfanas de mas de 15 minutos')
     expect(logged).toContain('negocio inexistente: 1')
     expect(logged).toContain('sin puntero: 3')
-    expect(logged).toContain('atipico: 1')
+    expect(logged).toContain('atipico, revisar a mano: 1')
+    expect(logged).toContain('sin fecha: 1')
     expect(logged).toContain('ORPHAN_EMPLOYEES_PURGE=aplicar')
   })
 
-  it("con ORPHAN_EMPLOYEES_PURGE='aplicar' borra exactamente los _id candidatos", async () => {
+  it("con ORPHAN_EMPLOYEES_PURGE='aplicar' borra exactamente los _id candidatos y no los revisables", async () => {
     vi.stubEnv('ORPHAN_EMPLOYEES_PURGE', 'aplicar')
     const orphanId = new ObjectId()
     const liveId = new ObjectId()
+    const atypicalId = new ObjectId()
+    const noDateId = new ObjectId()
     employeesReturn([
       oldDoc({ _id: orphanId, businessId: ORPHAN_BUSINESS }),
       oldDoc({ _id: liveId, businessId: LIVE_BUSINESS }),
+      oldDoc({ _id: atypicalId, businessId: 'no-es-un-objectid' }),
+      { _id: noDateId, businessId: ORPHAN_BUSINESS },
     ])
     businessesReturn([{ _id: new ObjectId(LIVE_BUSINESS) }])
     mocks.employeesDeleteMany.mockResolvedValue({ deletedCount: 1 })
 
     const run = await reconcileOrphanEmployees(NOW)
 
-    expect(run).toEqual({ mode: 'aplicar', deleted: 1 })
+    expect(run).toEqual({
+      mode: 'aplicar',
+      deleted: 1,
+      deletedByClass: { negocioInexistente: 1, sinPuntero: 0 },
+      review: { atypical: 1, missingDate: 1 },
+    })
     expect(mocks.employeesDeleteMany).toHaveBeenCalledWith({ _id: { $in: [orphanId] } })
   })
 
@@ -221,7 +234,12 @@ describe('reconcileOrphanEmployees', () => {
 
     const run = await reconcileOrphanEmployees(NOW)
 
-    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 1 })
+    expect(run).toEqual({
+      mode: 'simulacion',
+      wouldDelete: 1,
+      wouldDeleteByClass: { negocioInexistente: 1, sinPuntero: 0 },
+      review: { atypical: 0, missingDate: 0 },
+    })
     expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
   })
 
@@ -236,7 +254,12 @@ describe('reconcileOrphanEmployees', () => {
 
     const run = await reconcileOrphanEmployees(NOW)
 
-    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 0 })
+    expect(run).toEqual({
+      mode: 'simulacion',
+      wouldDelete: 0,
+      wouldDeleteByClass: { negocioInexistente: 0, sinPuntero: 0 },
+      review: { atypical: 0, missingDate: 0 },
+    })
     expect(mocks.businessesFind).toHaveBeenCalledWith(
       { _id: { $in: expect.arrayContaining([live, LIVE_BUSINESS]) } },
       expect.anything(),
@@ -244,27 +267,62 @@ describe('reconcileOrphanEmployees', () => {
     expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
   })
 
-  it('no toca fichas recientes: la consulta usa el corte de 15 minutos', async () => {
-    employeesReturn([])
+  it('no toca fichas recientes: solo cuentan las de más de 15 minutos', async () => {
+    employeesReturn([
+      {
+        _id: new ObjectId(),
+        businessId: ORPHAN_BUSINESS,
+        createdAt: new Date(NOW.getTime() - 5 * 60 * 1000),
+      },
+    ])
 
     const run = await reconcileOrphanEmployees(NOW)
 
-    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 0 })
-    expect(mocks.employeesFind).toHaveBeenCalledWith(
-      { createdAt: { $lt: CUTOFF } },
-      expect.anything(),
-    )
+    expect(run).toEqual({
+      mode: 'simulacion',
+      wouldDelete: 0,
+      wouldDeleteByClass: { negocioInexistente: 0, sinPuntero: 0 },
+      review: { atypical: 0, missingDate: 0 },
+    })
+    expect(mocks.employeesFind).toHaveBeenCalledWith({}, expect.anything())
     expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
   })
 
-  it('un businessId de otro tipo BSON no rompe y cuenta como atípico', async () => {
-    const id = new ObjectId()
-    employeesReturn([oldDoc({ _id: id, businessId: 42 })])
+  it('un businessId de otro tipo BSON o en array se informa como atípico y no es candidato', async () => {
+    employeesReturn([
+      oldDoc({ _id: new ObjectId(), businessId: 42 }),
+      oldDoc({ _id: new ObjectId(), businessId: [LIVE_BUSINESS] }),
+    ])
 
     const run = await reconcileOrphanEmployees(NOW)
 
-    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 1 })
+    expect(run).toEqual({
+      mode: 'simulacion',
+      wouldDelete: 0,
+      wouldDeleteByClass: { negocioInexistente: 0, sinPuntero: 0 },
+      review: { atypical: 2, missingDate: 0 },
+    })
     expect(mocks.businessesFind).not.toHaveBeenCalled()
+    expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('ni con aplicar se borran atípicos ni fichas sin fecha', async () => {
+    vi.stubEnv('ORPHAN_EMPLOYEES_PURGE', 'aplicar')
+    const arrayId = new ObjectId()
+    const noDateId = new ObjectId()
+    employeesReturn([
+      oldDoc({ _id: arrayId, businessId: [LIVE_BUSINESS] }),
+      { _id: noDateId, businessId: ORPHAN_BUSINESS },
+    ])
+
+    const run = await reconcileOrphanEmployees(NOW)
+
+    expect(run).toEqual({
+      mode: 'aplicar',
+      deleted: 0,
+      deletedByClass: { negocioInexistente: 0, sinPuntero: 0 },
+      review: { atypical: 1, missingDate: 1 },
+    })
     expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
   })
 })
