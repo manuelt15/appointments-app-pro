@@ -1,15 +1,18 @@
 # Pendientes — Shift App
 
-- **Auditoría del 2026-12-17: dos límites declarados (anotado el 2026-12-17).**
+- **Auditoría del 2026-12-17: un límite declarado y un riesgo aceptado (anotado el 2026-12-17).**
   (1) El limitador de `lib/security/rate-limit.ts` (010) vive en memoria del proceso: el contador se
   pierde al desplegar o reiniciar y cada instancia cuenta lo suyo. 60 peticiones por IP y ruta en
-  10 minutos. Upstash o Redis es una decisión aparte. Si se pone otro proxy delante de Vercel hay que
+  10 minutos, solo para el inicio de sesión (`POST /api/auth/signin/...`) y el POST de
+  `/api/privacy-consent`. El GET del ticket, el cierre de sesión, la sesión, el csrf y el callback
+  OAuth no se limitan a propósito: una IP compartida no debe dejar a nadie sin entrar ni sin salir.
+  Upstash o Redis es una decisión aparte. Si se pone otro proxy delante de Vercel hay que
   revisar de dónde sale la IP (`x-real-ip`, si no el último salto de `x-forwarded-for`).
-  (2) `appointments-app-pro-2026-12-17-009` (el ticket no acredita que se mostró el aviso) **sigue
-  abierto a propósito**: el servidor no puede saber qué pintó el cliente. La mitigación sin cambio
-  visible es una cookie de `proxy.ts` al servir `/login` y `/register` que el GET del ticket exija;
-  acredita que la página se pidió, no que se vio. Acreditarlo de verdad exige cambio visible o de
-  esquema. Decisión de Manuel.
+  (2) `appointments-app-pro-2026-12-17-009` (el ticket no acredita que se mostró el aviso): **riesgo
+  aceptado por Manuel el 17/12/2026** («Para 009, aceptamos el riesgo como está.»). El servidor no
+  puede saber qué pintó el cliente. Si se retoma: cookie de `proxy.ts` al servir `/login` y
+  `/register` que el GET del ticket exija (acredita que la página se pidió, no que se vio;
+  1–2 h), o aviso visible con registro de la aceptación (cambio de flujo o de esquema; medio día).
 
 - **Auditoría AUTH del 2026-12-10: no integrar todavía.** [Handover](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-auth.md). Repetir `npm test` con el árbol MCP instalado y el build Turbopack con fuentes accesibles. Decisión de Manuel pendiente para `t_fca44dca` (proveedor de correo o retirar el alta por contraseña, con política para cuentas existentes).
 
