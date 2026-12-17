@@ -185,20 +185,45 @@ describe('008: tokens anteriores y sid solo al iniciar sesión', () => {
     expect(token.sid).toBe('sid-previo')
   })
 
-  it('un inicio de sesión real (sin sesión previa del mismo usuario) estrena sid', async () => {
+  it('un inicio de sesión real (sin sesión previa ni vínculo) estrena sid', async () => {
     const authAt = now() - 5 * 60 * 1000
-    const otroUsuario = (await sessionUser.jwtWithExistenceCheck(
-      params({}, { user: { id: USER }, account: { provider: 'google' } }),
-      { id: 'otro', authAt, sid: 'sid-de-otro' },
-    )) as Record<string, unknown>
     const sinSid = (await sessionUser.jwtWithExistenceCheck(
       params({}, { user: { id: USER }, account: { provider: 'google' } }),
       { id: USER, authAt },
     )) as Record<string, unknown>
+    const real = (await sessionUser.jwtWithExistenceCheck(
+      params({}, { user: { id: USER }, account: { provider: 'google' } }),
+    )) as Record<string, unknown>
 
-    expect(otroUsuario.sid).not.toBe('sid-de-otro')
+    expect(real.sid).toEqual(expect.any(String))
     expect(sinSid.sid).toEqual(expect.any(String))
-    expect(otroUsuario.authAt).not.toBe(authAt)
+  })
+
+  it('un VÍNCULO sin continuidad demostrada devuelve null (no sella sid nuevo)', async () => {
+    const authAt = now() - 5 * 60 * 1000
+    const link = (previous?: { id: string; authAt?: number; sid?: string }) =>
+      sessionUser.jwtWithExistenceCheck(
+        params({}, { user: { id: USER }, account: { provider: 'github' } }),
+        previous,
+        true,
+      )
+
+    expect(await link(undefined)).toBeNull()
+    expect(await link({ id: 'otro', authAt, sid: 'sid-de-otro' })).toBeNull()
+    expect(await link({ id: USER, authAt })).toBeNull()
+    expect(await link({ id: USER, sid: 'sid-sin-inicio' })).toBeNull()
+  })
+
+  it('un vínculo con continuidad demostrada conserva sid y authAt', async () => {
+    const authAt = now() - 5 * 60 * 1000
+
+    const token = await sessionUser.jwtWithExistenceCheck(
+      params({}, { user: { id: USER }, account: { provider: 'github' } }),
+      { id: USER, authAt, sid: 'sid-viva' },
+      true,
+    )
+
+    expect(token).toMatchObject({ id: USER, authAt, sid: 'sid-viva' })
   })
 
   it('caso del CISO: copia de la cookie anterior al vínculo, logout de la sesión continuada: la copia queda rechazada', async () => {

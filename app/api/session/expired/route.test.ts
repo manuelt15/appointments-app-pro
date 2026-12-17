@@ -64,4 +64,45 @@ describe('GET /api/session/expired', () => {
     expect(response.headers.get('location')).toBe('http://localhost/login')
     expect(response.headers.getSetCookie()).toEqual([])
   })
+
+  it('la eliminación de las cookies __Secure- lleva Secure y Path=/ (si no, el navegador la rechaza)', async () => {
+    mocks.auth.mockResolvedValue(null)
+
+    const response = await GET(
+      request('__Secure-authjs.session-token.0=a; __Secure-authjs.session-token.1=b; __Secure-authjs.session-token=c'),
+    )
+
+    const cleared = response.headers.getSetCookie()
+    expect(cleared).toHaveLength(3)
+    for (const header of cleared) {
+      expect(header).toMatch(/;\s*Secure/i)
+      expect(header).toMatch(/;\s*Path=\//i)
+      expect(header).toMatch(/Expires=Thu, 01 Jan 1970/)
+    }
+  })
+
+  it('las cookies __Host- también se borran, con Secure y Path=/ y sin Domain', async () => {
+    mocks.auth.mockResolvedValue(null)
+
+    const response = await GET(request('__Host-authjs.session-token=a; __Host-authjs.session-token.0=b'))
+
+    const cleared = response.headers.getSetCookie()
+    expect(cleared.map((value) => value.split('=')[0]).sort()).toEqual([
+      '__Host-authjs.session-token',
+      '__Host-authjs.session-token.0',
+    ])
+    for (const header of cleared) {
+      expect(header).toMatch(/;\s*Secure/i)
+      expect(header).toMatch(/;\s*Path=\//i)
+      expect(header).not.toMatch(/Domain=/i)
+    }
+  })
+
+  it('la cookie sin prefijo (http local) no se marca Secure', async () => {
+    mocks.auth.mockResolvedValue(null)
+
+    const response = await GET(request('authjs.session-token=a'))
+
+    expect(response.headers.getSetCookie()[0]).not.toMatch(/;\s*Secure/i)
+  })
 })

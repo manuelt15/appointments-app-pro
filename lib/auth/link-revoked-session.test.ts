@@ -70,6 +70,8 @@ beforeEach(async () => {
   mocks.cookie = null
   mocks.usersFindOne.mockResolvedValue({ _id: 'row' })
   mocks.revokedFindOne.mockResolvedValue(null)
+  mocks.getToken.mockReset()
+  mocks.getToken.mockResolvedValue(null)
   mocks.innerLinkAccount.mockResolvedValue({ linked: true })
   mocks.innerCreateUser.mockImplementation(async (u: object) => ({ ...u, id: OTHER }))
   // Misma instancia del módulo (y de su AsyncLocalStorage) que verá auth.ts.
@@ -181,7 +183,7 @@ describe('008: continuidad del vínculo OAuth en el callback jwt de auth.ts', ()
     expect(token).toMatchObject({ id: USER, sid: 'sid-A', authAt })
   })
 
-  it('sin sesión viva (cookie revocada) es un inicio real: sid y authAt nuevos', async () => {
+  it('sin sesión viva (cookie revocada): es un VÍNCULO sin continuidad y el callback devuelve null', async () => {
     mocks.cookie = { id: USER, sid: 'sid-revocada', authAt: Date.now() - 2 * MINUTE }
     mocks.getToken.mockResolvedValue({ ...mocks.cookie })
     mocks.revokedFindOne.mockResolvedValue({ _id: 'sid-revocada' })
@@ -192,10 +194,25 @@ describe('008: continuidad del vínculo OAuth en el callback jwt de auth.ts', ()
       account: { provider: 'github' },
     })
 
-    expect(token.sid).not.toBe('sid-revocada')
+    expect(token).toBeNull()
   })
 
-  it('una cookie de OTRO usuario no se hereda', async () => {
+  it('revocación intercalada: la cookie era válida al vincular y la segunda lectura de auth() da null → null', async () => {
+    // La cookie se decodifica (el vínculo existía), pero `auth()` ya no devuelve
+    // sesión: pasó a revocada entre linkAccount y jwt, o la lectura falló.
+    mocks.cookie = null
+    mocks.getToken.mockResolvedValue({ id: USER, sid: 'sid-A', authAt: Date.now() - 2 * MINUTE })
+
+    const token = await mocks.config!.callbacks.jwt({
+      token: {},
+      user: { id: USER },
+      account: { provider: 'github' },
+    })
+
+    expect(token).toBeNull()
+  })
+
+  it('una cookie de OTRO usuario no se hereda: devuelve null', async () => {
     mocks.cookie = { id: OTHER, sid: 'sid-otro', authAt: Date.now() - 2 * MINUTE }
     mocks.getToken.mockResolvedValue({ ...mocks.cookie })
 
@@ -205,7 +222,35 @@ describe('008: continuidad del vínculo OAuth en el callback jwt de auth.ts', ()
       account: { provider: 'github' },
     })
 
-    expect(token.sid).not.toBe('sid-otro')
+    expect(token).toBeNull()
+  })
+
+  it('un inicio de sesión real (sin cookie previa) sella sid y authAt nuevos', async () => {
+    mocks.cookie = null
+    mocks.getToken.mockResolvedValue(null)
+
+    const token = await mocks.config!.callbacks.jwt({
+      token: {},
+      user: { id: USER },
+      account: { provider: 'github' },
+    })
+
+    expect(token).toMatchObject({ id: USER, sid: expect.any(String), authAt: expect.any(Number) })
+  })
+
+  it('una cookie de una cuenta que ya no existe no es un vínculo: es un inicio real', async () => {
+    mocks.cookie = null
+    mocks.getToken.mockResolvedValue({ id: OTHER, sid: 'sid-muerta', authAt: Date.now() - 2 * MINUTE })
+    // La primera consulta (¿existe el usuario de la cookie?) da no; las demás sí.
+    mocks.usersFindOne.mockResolvedValueOnce(null)
+
+    const token = await mocks.config!.callbacks.jwt({
+      token: {},
+      user: { id: USER },
+      account: { provider: 'github' },
+    })
+
+    expect(token).toMatchObject({ id: USER, sid: expect.any(String) })
   })
 
   it('alta nueva de una cuenta que ya no existe: no vincula aunque el alta sea de esta petición', async () => {

@@ -62,9 +62,17 @@ export async function userStillExists(userId: string): Promise<boolean> {
 export async function jwtWithExistenceCheck(
   { token, user, account }: JwtParams,
   previousOAuthUser?: { id: string; authAt?: number; sid?: string },
+  isLinkFlow = false,
 ) {
   if (user) {
     token.id = user.id
+    // Auth.js NO distingue un vínculo de un login en los parámetros del callback:
+    // `callback/index.js:84` pasa `trigger: isNewUser ? "signUp" : "signIn"` y la
+    // rama de vínculo devuelve `isNewUser` en false (`handle-login.js:32,212`),
+    // igual que un login de cuenta existente (`handle-login.js:199`). Lo único que
+    // lo marca es que la petición traía una cookie de sesión que decodifica a un
+    // usuario existente (`handle-login.js:34–40`): `isLinkFlow` lo informa
+    // auth.ts a partir de esa cookie.
     // Auth.js pasa `user` tanto en un inicio de sesión real como en la
     // continuación de un VÍNCULO OAuth sobre la sesión viva. Si hay una sesión
     // previa validada del mismo usuario (con sid y authAt), es una continuación:
@@ -80,6 +88,12 @@ export async function jwtWithExistenceCheck(
       typeof previousOAuthUser.authAt === 'number' &&
       typeof previousOAuthUser.sid === 'string' &&
       previousOAuthUser.sid.length > 0
+    // Un vínculo ya está persistido cuando se llega aquí. Si no se puede
+    // demostrar que la sesión previa es del mismo usuario y sigue viva
+    // (revocación intercalada, fallo de lectura, otro usuario), NO se sella una
+    // identidad nueva para una sesión vinculada: sin sesión, y el usuario
+    // vuelve a iniciar sesión (la cuenta ya queda vinculada).
+    if (isLinkFlow && !continuation) return null
     token.sid = continuation ? previousOAuthUser.sid : randomUUID()
     token.authAt = continuation ? previousOAuthUser.authAt : Date.now()
   }

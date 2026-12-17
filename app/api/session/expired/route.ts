@@ -24,7 +24,21 @@ export async function GET(request: NextRequest) {
   // Nunca se borra una cookie de una sesión viva: con sesión, arriba ya se ha
   // salido. Aquí solo quedan las que no resuelven identidad.
   for (const { name } of request.cookies.getAll()) {
-    if (isSessionCookie(name)) response.cookies.delete(name)
+    if (!isSessionCookie(name)) continue
+    // Un `Set-Cookie` que borra una cookie con prefijo `__Secure-` o `__Host-`
+    // solo lo acepta el navegador si lleva `Secure` (y `__Host-` además exige
+    // `Path=/` y no llevar `Domain`). Sin `Secure` la cookie no se borraba y el
+    // proxy, que la sigue viendo viva, rebotaba /login a /home en bucle.
+    response.cookies.set({
+      name,
+      value: '',
+      path: '/',
+      expires: new Date(0),
+      maxAge: 0,
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: /^__(Secure|Host)-/.test(name),
+    })
   }
   return response
 }
@@ -32,8 +46,9 @@ export async function GET(request: NextRequest) {
 /**
  * La cookie de sesión de Auth.js y sus trozos (una sesión larga se parte en
  * `authjs.session-token.0`, `.1`…). En producción el nombre lleva el prefijo
- * `__Secure-` porque el sitio va por https.
+ * `__Secure-` porque el sitio va por https; `__Host-` se contempla por si se
+ * configurase así.
  */
 function isSessionCookie(name: string): boolean {
-  return /^(__Secure-)?authjs\.session-token(\.\d+)?$/.test(name)
+  return /^(__Secure-|__Host-)?authjs\.session-token(\.\d+)?$/.test(name)
 }
