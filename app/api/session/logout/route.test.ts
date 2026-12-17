@@ -2,21 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { encode } from 'next-auth/jwt'
 
-// Cookies de sesión reales: el logout elige y valida la cookie con la MISMA
-// función que el vínculo (lib/auth/session-cookie.ts). Solo la base es un doble.
-const mocks = vi.hoisted(() => ({ usersFindOne: vi.fn(), revokedFindOne: vi.fn(), revokeSession: vi.fn() }))
+// Cookies de sesión reales (JWE firmado): el logout decodifica CADA cookie de
+// sesión de la cabecera cruda y revoca el `sid` de cada una. Solo se sustituye
+// la escritura de la revocación.
+const mocks = vi.hoisted(() => ({ revokeSession: vi.fn() }))
 
-vi.mock('@/lib/mongodb/client', () => ({
-  clientPromise: Promise.resolve({
-    db: () => ({
-      collection: (name: string) =>
-        name === 'revokedsessions'
-          ? { findOne: mocks.revokedFindOne, createIndex: vi.fn(), updateOne: vi.fn() }
-          : { findOne: mocks.usersFindOne },
-    }),
-  }),
-}))
-// `isSessionRevoked` real (lo usa la validación); solo se sustituye la escritura.
+// `revoked-sessions` importa el cliente de Mongo; aquí no se usa la base.
+vi.mock('@/lib/mongodb/client', () => ({ clientPromise: Promise.resolve({}) }))
+
 vi.mock('@/lib/auth/revoked-sessions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth/revoked-sessions')>()),
   revokeSession: mocks.revokeSession,
@@ -37,79 +30,97 @@ async function sealed(name: string, sid: string, extra: Record<string, unknown> 
   })
 }
 
-function request({
-  origin = 'https://app.example',
-  cookie = '',
-  url = 'https://app.example/api/session/logout',
-  forwardedProto,
-}: { origin?: string | null; cookie?: string; url?: string; forwardedProto?: string } = {}) {
+function request({ origin = 'https://app.example', cookie = '' }: { origin?: string | null; cookie?: string } = {}) {
   const headers: Record<string, string> = { cookie }
   if (origin) headers.origin = origin
-  if (forwardedProto) headers['x-forwarded-proto'] = forwardedProto
-  return new NextRequest(url, { method: 'POST', headers })
+  return new NextRequest('https://app.example/api/session/logout', { method: 'POST', headers })
 }
-
-const HTTP = { origin: 'http://localhost:3000', url: 'http://localhost:3000/api/session/logout' }
 
 beforeEach(() => {
   vi.clearAllMocks()
   process.env.AUTH_SECRET = SECRET
-  delete process.env.AUTH_URL
-  delete process.env.NEXTAUTH_URL
-  mocks.usersFindOne.mockResolvedValue({ _id: 'row' })
-  mocks.revokedFindOne.mockResolvedValue(null)
   mocks.revokeSession.mockResolvedValue(undefined)
 })
 
-const revokedSids = () => mocks.revokeSession.mock.calls.map(([s]) => s.sid)
+const revokedSids = () => mocks.revokeSession.mock.calls.map(([s]) => s.sid).sort()
 
-describe('POST /api/session/logout', () => {
-  it('revoca la sesión de la cookie y responde 200', async () => {
-    const cookie = `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-1')}`
+describe('POST /api/session/logout: revoca todas las cookies de sesión de la petición', () => {
+  it('con una cookie revoca su sid y responde 200', async () => {
+    const response = await POST(request({ cookie: `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-1')}` }))
+
+    expect(response.status).toBe(200)
+    expect(revokedSids()).toEqual(['sid-1'])
+  })
+
+  it('con la cookie segura y la normal de sesiones distintas, revoca las dos', async () => {
+    const cookie = `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-segura')}; ${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-normal')}`
+
+    await POST(request({ cookie }))
+
+    expect(revokedSids()).toEqual(['sid-normal', 'sid-segura'])
+  })
+
+  it('con un nombre repetido dos veces con tokens distintos, revoca los dos', async () => {
+    const cookie = `${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-primero')}; x=1; ${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-segundo')}`
+
+    await POST(request({ cookie }))
+
+    expect(revokedSids()).toEqual(['sid-primero', 'sid-segundo'])
+  })
+
+  it('con una cookie fragmentada revoca el sid del token reensamblado', async () => {
+    const value = await sealed(SECURE_NAME, 'sid-fragmentada')
+    const half = Math.floor(value.length / 2)
+    const cookie = `${SECURE_NAME}.1=${value.slice(half)}; ${SECURE_NAME}.0=${value.slice(0, half)}`
+
+    await POST(request({ cookie }))
+
+    expect(revokedSids()).toEqual(['sid-fragmentada'])
+  })
+
+  it('una sesión de otro navegador del mismo usuario (sin cookie en esta petición) no se toca', async () => {
+    const cookie = `${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-este-navegador')}`
+    await sealed(PLAIN_NAME, 'sid-otro-navegador') // existe, pero no viaja en esta petición
+
+    await POST(request({ cookie }))
+
+    expect(revokedSids()).toEqual(['sid-este-navegador'])
+  })
+
+  it('el mismo sid en dos cookies se revoca una sola vez', async () => {
+    const cookie = `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-igual')}; ${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-igual')}`
+
+    await POST(request({ cookie }))
+
+    expect(revokedSids()).toEqual(['sid-igual'])
+  })
+
+  it('las cookies ilegibles, de otra firma o sin sid se ignoran y las legibles se revocan', async () => {
+    const otraFirma = await encode({ token: { id: USER, sid: 'sid-ajeno', authAt: Date.now() }, secret: 'otro-secreto', salt: PLAIN_NAME })
+    const cookie = [
+      `${SECURE_NAME}=basura`,
+      `${PLAIN_NAME}=${otraFirma}`,
+      `${PLAIN_NAME}.0=${await sealed(PLAIN_NAME, '', { sid: undefined })}`,
+      `${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-bueno')}`,
+    ].join('; ')
 
     const response = await POST(request({ cookie }))
 
     expect(response.status).toBe(200)
-    expect(mocks.revokeSession).toHaveBeenCalledWith(expect.objectContaining({ sid: 'sid-1', userId: USER }))
+    expect(revokedSids()).toEqual(['sid-bueno'])
   })
 
-  it('con las dos cookies, en https revoca el sid de la segura; en http, el de la normal', async () => {
-    const cookie = `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-segura')}; ${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-normal')}`
-
-    await POST(request({ cookie }))
-    await POST(request({ cookie, ...HTTP }))
-
-    expect(revokedSids()).toEqual(['sid-segura', 'sid-normal'])
-  })
-
-  it('X-Forwarded-Proto manda sobre el protocolo de la URL, como en Auth.js', async () => {
-    const cookie = `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-segura')}; ${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-normal')}`
-
-    await POST(request({ cookie, ...HTTP, forwardedProto: 'https' }))
-
-    expect(revokedSids()).toEqual(['sid-segura'])
-  })
-
-  it('dos sesiones independientes del mismo usuario: el logout de una revoca solo la suya', async () => {
-    const a = `${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-A')}`
-    const b = `${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-B')}`
-
-    await POST(request({ cookie: a, ...HTTP }))
-    expect(revokedSids()).toEqual(['sid-A'])
-
-    await POST(request({ cookie: b, ...HTTP }))
-    expect(revokedSids()).toEqual(['sid-A', 'sid-B'])
-  })
-
-  it('si no puede escribir la revocación responde error y no dice que cerró', async () => {
-    mocks.revokeSession.mockRejectedValue(new Error('mongo caído'))
+  it('si falla la escritura de una revocación responde error (y no dice que cerró)', async () => {
+    mocks.revokeSession.mockRejectedValueOnce(new Error('mongo caído')).mockResolvedValue(undefined)
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const cookie = `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-1')}`
+    const cookie = `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-1')}; ${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-2')}`
 
     const response = await POST(request({ cookie }))
 
     expect(response.status).toBe(500)
     expect((await response.json()).success).toBe(false)
+    // Intenta todas aunque una falle.
+    expect(mocks.revokeSession).toHaveBeenCalledTimes(2)
     spy.mockRestore()
   })
 
@@ -121,16 +132,9 @@ describe('POST /api/session/logout', () => {
     expect(mocks.revokeSession).not.toHaveBeenCalled()
   })
 
-  it('sin cookie válida (ausente, solo la del otro esquema, revocada o caducada) responde 200 sin escribir', async () => {
+  it('sin ninguna cookie de sesión válida responde 200 sin escribir', async () => {
     expect((await POST(request())).status).toBe(200)
-    // https y solo existe la cookie normal: no se prueba «la otra».
-    expect((await POST(request({ cookie: `${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-n')}` }))).status).toBe(200)
-    mocks.revokedFindOne.mockResolvedValue({ _id: 'sid-r' })
-    expect((await POST(request({ cookie: `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-r')}` }))).status).toBe(200)
-    mocks.revokedFindOne.mockResolvedValue(null)
-    const vieja = await sealed(SECURE_NAME, 'sid-v', { authAt: Date.now() - 31 * 24 * 60 * 60 * 1000 })
-    expect((await POST(request({ cookie: `${SECURE_NAME}=${vieja}` }))).status).toBe(200)
-
+    expect((await POST(request({ cookie: 'theme=dark' }))).status).toBe(200)
     expect(mocks.revokeSession).not.toHaveBeenCalled()
   })
 

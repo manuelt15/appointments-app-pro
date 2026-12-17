@@ -59,43 +59,17 @@ export async function userStillExists(userId: string): Promise<boolean> {
  * a través de `app/api/session/expired`, que borra la cookie muerta (un
  * componente de servidor no puede hacerlo y el proxy la resucitaría).
  */
-export async function jwtWithExistenceCheck(
-  { token, user, account }: JwtParams,
-  previousOAuthUser?: { id: string; authAt?: number; sid?: string },
-  isLinkFlow = false,
-) {
+export async function jwtWithExistenceCheck({ token, user, account }: JwtParams) {
   if (user) {
     token.id = user.id
-    // Auth.js NO distingue un vínculo de un login en los parámetros del callback:
-    // `callback/index.js:84` pasa `trigger: isNewUser ? "signUp" : "signIn"` y la
-    // rama de vínculo devuelve `isNewUser` en false (`handle-login.js:32,212`),
-    // igual que un login de cuenta existente (`handle-login.js:199`). Lo único que
-    // lo marca es que la petición traía una cookie de sesión que decodifica a un
-    // usuario existente (`handle-login.js:34–40`): `isLinkFlow` lo informa
-    // auth.ts a partir de esa cookie.
-    // Auth.js pasa `user` tanto en un inicio de sesión real como en la
-    // continuación de un VÍNCULO OAuth sobre la sesión viva. Si hay una sesión
-    // previa validada del mismo usuario (con sid y authAt), es una continuación:
-    // se conservan el MISMO `sid` y el mismo `authAt`, así revocar la sesión
-    // continuada revoca también cualquier copia de la cookie anterior al
-    // vínculo, y vincular no alarga la vida absoluta. Solo un inicio real
-    // estrena `sid`, y solo aquí: una renovación nunca lo crea ni lo cambia
-    // (dos renovaciones concurrentes no pueden dar dos `sid`). No se usa `jti`:
-    // Auth.js lo regenera cada vez que reescribe la cookie.
-    const continuation =
-      previousOAuthUser !== undefined &&
-      previousOAuthUser.id === user.id &&
-      typeof previousOAuthUser.authAt === 'number' &&
-      typeof previousOAuthUser.sid === 'string' &&
-      previousOAuthUser.sid.length > 0
-    // Un vínculo ya está persistido cuando se llega aquí. Si no se puede
-    // demostrar que la sesión previa es del mismo usuario y sigue viva
-    // (revocación intercalada, fallo de lectura, otro usuario), NO se sella una
-    // identidad nueva para una sesión vinculada: sin sesión, y el usuario
-    // vuelve a iniciar sesión (la cuenta ya queda vinculada).
-    if (isLinkFlow && !continuation) return null
-    token.sid = continuation ? previousOAuthUser.sid : randomUUID()
-    token.authAt = continuation ? previousOAuthUser.authAt : Date.now()
+    // Identificador propio de ESTA sesión y su inicio, sellados SOLO aquí, al
+    // iniciar sesión: una renovación nunca los crea ni los cambia (dos
+    // renovaciones concurrentes no pueden dar dos `sid`). No se hereda nada de
+    // ninguna otra sesión: un login OAuth con cualquier cookie de sesión
+    // presente ya se descartó antes, en auth.ts. No se usa `jti`: Auth.js lo
+    // regenera cada vez que reescribe la cookie.
+    token.sid = randomUUID()
+    token.authAt = Date.now()
   }
   // Only present at sign-in; kept in the token so the UI can say how the user signed in.
   if (account) token.provider = account.provider

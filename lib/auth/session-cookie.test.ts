@@ -1,120 +1,69 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { encode } from 'next-auth/jwt'
+import { describe, expect, it } from 'vitest'
+import { listSessionCookies, sessionCookieNames } from './session-cookie'
 
-// Cookies de sesión REALES (JWE firmado con el secreto) para probar la
-// selección de nombre y la validación; solo la base de datos es un doble.
-const mocks = vi.hoisted(() => ({ usersFindOne: vi.fn(), revokedFindOne: vi.fn() }))
+// La utilidad lee la cabecera `Cookie` CRUDA (como la recibe Auth.js), sin
+// decodificar nada y sin depender del protocolo ni de `cookies()` de Next.
+const SECURE = '__Secure-authjs.session-token'
+const PLAIN = 'authjs.session-token'
 
-vi.mock('@/lib/mongodb/client', () => ({
-  clientPromise: Promise.resolve({
-    db: () => ({
-      collection: (name: string) =>
-        name === 'revokedsessions'
-          ? { findOne: mocks.revokedFindOne, createIndex: vi.fn(), updateOne: vi.fn() }
-          : { findOne: mocks.usersFindOne },
-    }),
-  }),
-}))
+describe('listSessionCookies: las cookies de sesión de la cabecera cruda', () => {
+  it('cabecera vacía o sin cookies de sesión → lista vacía', () => {
+    expect(listSessionCookies('')).toEqual([])
+    expect(listSessionCookies('theme=dark; authjs.callback-url=%2Fhome; authjs.csrf-token=abc')).toEqual([])
+  })
 
-import { resolveSessionCookie, sessionCookieIsSecure } from './session-cookie'
+  it('devuelve la cookie con prefijo seguro y la normal, cada una con su valor', () => {
+    const list = listSessionCookies(`a=1; ${SECURE}=tok-seguro; ${PLAIN}=tok-normal; b=2`)
 
-const SECRET = 'secreto-de-prueba'
-const SECURE_NAME = '__Secure-authjs.session-token'
-const PLAIN_NAME = 'authjs.session-token'
-const USER = '65a1b2c3d4e5f6071829ab01'
-const MINUTE = 60 * 1000
+    expect(list).toEqual([
+      { name: SECURE, value: 'tok-seguro' },
+      { name: PLAIN, value: 'tok-normal' },
+    ])
+  })
 
-async function sealed(name: string, token: Record<string, unknown>) {
-  return encode({ token: { sub: USER, id: USER, ...token }, secret: SECRET, salt: name })
-}
-const live = (sid: string, extra: Record<string, unknown> = {}) => ({ sid, authAt: Date.now() - MINUTE, ...extra })
+  it('reconoce también el prefijo __Host-', () => {
+    expect(listSessionCookies('__Host-authjs.session-token=h')).toEqual([{ name: '__Host-authjs.session-token', value: 'h' }])
+  })
 
-beforeEach(() => {
-  vi.clearAllMocks()
-  process.env.AUTH_SECRET = SECRET
-  mocks.usersFindOne.mockResolvedValue({ _id: 'row' })
-  mocks.revokedFindOne.mockResolvedValue(null)
+  it('reensambla los fragmentos .0, .1, … en orden numérico (no alfabético)', () => {
+    const parts = Array.from({ length: 11 }, (_, i) => `${SECURE}.${i}=p${i}`)
+    const header = [...parts].reverse().join('; ')
+
+    expect(listSessionCookies(header)).toEqual([
+      { name: SECURE, value: 'p0p1p2p3p4p5p6p7p8p9p10' },
+    ])
+  })
+
+  it('un nombre repetido da una entrada por aparición, con los valores distintos', () => {
+    const list = listSessionCookies(`${PLAIN}=primero; x=1; ${PLAIN}=segundo`)
+
+    expect(list.map((c) => c.value)).toEqual(['primero', 'segundo'])
+  })
+
+  it('fragmentos repetidos: se reensambla la k-ésima aparición de cada trozo', () => {
+    const list = listSessionCookies(`${PLAIN}.0=a0; ${PLAIN}.1=a1; ${PLAIN}.0=b0; ${PLAIN}.1=b1`)
+
+    expect(list.map((c) => c.value).sort()).toEqual(['a0a1', 'b0b1'])
+  })
+
+  it('una cookie ilegible o vacía cuenta como presente', () => {
+    expect(listSessionCookies(`${PLAIN}=`)).toEqual([{ name: PLAIN, value: '' }])
+    expect(listSessionCookies(`${PLAIN}=%%%no-es-un-jwe`)).toHaveLength(1)
+  })
+
+  it('no confunde cookies parecidas que no son de sesión', () => {
+    expect(listSessionCookies('xauthjs.session-token=1; authjs.session-token-extra=2; authjs.session-token.x=3')).toEqual([])
+  })
 })
 
-describe('sessionCookieIsSecure: la misma regla que Auth.js (init.js:69, env.js createActionURL)', () => {
-  it('https por X-Forwarded-Proto → seguro; http → normal', () => {
-    expect(sessionCookieIsSecure({ forwardedProto: 'https', fallbackProtocol: 'http:' })).toBe(true)
-    expect(sessionCookieIsSecure({ forwardedProto: 'http', fallbackProtocol: 'https:' })).toBe(false)
+describe('sessionCookieNames: los nombres crudos presentes (para borrarlos)', () => {
+  it('lista cada nombre una vez, con sus fragmentos', () => {
+    expect(
+      sessionCookieNames(`${SECURE}.0=a; ${SECURE}.1=b; ${PLAIN}=c; ${PLAIN}=d; otra=1`).sort(),
+    ).toEqual([PLAIN, `${SECURE}.0`, `${SECURE}.1`].sort())
   })
 
-  it('sin cabecera, manda el protocolo de la petición', () => {
-    expect(sessionCookieIsSecure({ forwardedProto: null, fallbackProtocol: 'https:' })).toBe(true)
-    expect(sessionCookieIsSecure({ forwardedProto: null, fallbackProtocol: 'http:' })).toBe(false)
-  })
-
-  it('AUTH_URL / NEXTAUTH_URL manda sobre la cabecera, como en Auth.js', () => {
-    expect(sessionCookieIsSecure({ envUrl: 'https://app.example', forwardedProto: 'http', fallbackProtocol: 'http:' })).toBe(true)
-    expect(sessionCookieIsSecure({ envUrl: 'http://localhost:3000', forwardedProto: 'https', fallbackProtocol: 'https:' })).toBe(false)
-  })
-})
-
-describe('resolveSessionCookie: una selección, una decodificación, una validación', () => {
-  it('con las dos cookies presentes elige la segura en https y la normal en http', async () => {
-    const header = `${SECURE_NAME}=${await sealed(SECURE_NAME, live('sid-segura'))}; ${PLAIN_NAME}=${await sealed(PLAIN_NAME, live('sid-normal'))}`
-
-    expect((await resolveSessionCookie(header, true))?.valid?.sid).toBe('sid-segura')
-    expect((await resolveSessionCookie(header, false))?.valid?.sid).toBe('sid-normal')
-  })
-
-  it('no prueba la otra: en https solo con la cookie normal no hay sesión', async () => {
-    const header = `${PLAIN_NAME}=${await sealed(PLAIN_NAME, live('sid-normal'))}`
-
-    expect(await resolveSessionCookie(header, true)).toBeNull()
-  })
-
-  it('lee una cookie fragmentada (.0, .1) con el nombre elegido', async () => {
-    const value = await sealed(SECURE_NAME, live('sid-fragmentada'))
-    const half = Math.floor(value.length / 2)
-    const header = `${SECURE_NAME}.0=${value.slice(0, half)}; ${SECURE_NAME}.1=${value.slice(half)}`
-
-    expect((await resolveSessionCookie(header, true))?.valid?.sid).toBe('sid-fragmentada')
-  })
-
-  it('devuelve sid, authAt y userId del token validado', async () => {
-    const authAt = Date.now() - 3 * MINUTE
-    const header = `${PLAIN_NAME}=${await sealed(PLAIN_NAME, { sid: 'sid-1', authAt })}`
-
-    expect((await resolveSessionCookie(header, false))?.valid).toEqual({ sid: 'sid-1', authAt, userId: USER })
-  })
-
-  it('un token con firma ajena no se decodifica', async () => {
-    const header = `${PLAIN_NAME}=${await encode({ token: { sub: USER, id: USER, ...live('x') }, secret: 'otro-secreto', salt: PLAIN_NAME })}`
-
-    expect(await resolveSessionCookie(header, false)).toBeNull()
-  })
-
-  it('valida el token elegido: sin sid, sin authAt, caducado, revocado o sin usuario → valid null', async () => {
-    const check = async (token: Record<string, unknown>) =>
-      (await resolveSessionCookie(`${PLAIN_NAME}=${await sealed(PLAIN_NAME, token)}`, false))?.valid
-
-    expect(await check({ authAt: Date.now() })).toBeNull()
-    expect(await check({ sid: 'x' })).toBeNull()
-    expect(await check({ sid: 'x', authAt: Date.now() - 31 * 24 * 60 * MINUTE })).toBeNull()
-
-    mocks.revokedFindOne.mockResolvedValue({ _id: 'x' })
-    expect(await check(live('x'))).toBeNull()
-
-    mocks.revokedFindOne.mockResolvedValue(null)
-    mocks.usersFindOne.mockResolvedValue(null)
-    expect(await check(live('x'))).toBeNull()
-  })
-
-  it('isLink refleja la decisión de la librería: el sub de la cookie elegida existe, aunque la sesión esté revocada', async () => {
-    mocks.revokedFindOne.mockResolvedValue({ _id: 'x' })
-    const resolved = await resolveSessionCookie(`${PLAIN_NAME}=${await sealed(PLAIN_NAME, live('x'))}`, false)
-
-    expect(resolved).toMatchObject({ isLink: true, valid: null })
-  })
-
-  it('un usuario que ya no existe no es un vínculo', async () => {
-    mocks.usersFindOne.mockResolvedValue(null)
-    const resolved = await resolveSessionCookie(`${PLAIN_NAME}=${await sealed(PLAIN_NAME, live('x'))}`, false)
-
-    expect(resolved).toMatchObject({ isLink: false, valid: null })
+  it('sin cookies de sesión → vacío', () => {
+    expect(sessionCookieNames('a=1')).toEqual([])
   })
 })

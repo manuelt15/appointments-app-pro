@@ -1,17 +1,21 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { decode } from 'next-auth/jwt'
 import { apiError } from '@/lib/api/response'
-import { resolveSessionCookie, sessionCookieIsSecure } from '@/lib/auth/session-cookie'
+import { listSessionCookies } from '@/lib/auth/session-cookie'
 import { revokeSession } from '@/lib/auth/revoked-sessions'
 
 /**
- * Cierre de sesión con resultado: apunta SOLO la sesión de esta cookie como
- * revocada (ver lib/auth/revoked-sessions.ts) y responde error si no puede
- * escribirlo, para que la interfaz no diga que ha cerrado cuando una copia del
- * token seguiría valiendo. Lo llama `Sidebar` antes de `signOut()`.
+ * Cierre de sesión con resultado: apunta como revocadas TODAS las sesiones que
+ * trae la petición (ver lib/auth/revoked-sessions.ts) y responde error si no
+ * puede escribir alguna, para que la interfaz no diga que ha cerrado cuando una
+ * copia del token seguiría valiendo. Lo llama `Sidebar` antes de `signOut()`.
  *
- * La cookie se elige y se valida con la MISMA función que el vínculo OAuth
- * (lib/auth/session-cookie.ts): el nombre sale de la regla de Auth.js (https →
- * `__Secure-`) y se revoca el `sid` de ese token, no el de otra lectura.
+ * No elige una cookie: lee la cabecera `Cookie` cruda, lista cada cookie de
+ * sesión (ambos prefijos, fragmentos reensamblados, cada aparición de un nombre
+ * repetido; lib/auth/session-cookie.ts), decodifica cada una con el secreto del
+ * servidor y revoca el `sid` de cada token que descifre y lo traiga. Las
+ * sesiones de otros navegadores del mismo usuario no viajan en esta petición y
+ * no se tocan. Nunca se acepta `Authorization: Bearer`.
  *
  * Solo POST y con comprobación de origen, como las demás rutas de sesión: un
  * GET o un POST de otro sitio no puede cerrar la sesión de nadie.
@@ -19,21 +23,23 @@ import { revokeSession } from '@/lib/auth/revoked-sessions'
 export async function POST(request: NextRequest) {
   if (request.headers.get('origin') !== request.nextUrl.origin) return apiError('Invalid origin', 403)
 
-  const secure = sessionCookieIsSecure({
-    envUrl: process.env.AUTH_URL ?? process.env.NEXTAUTH_URL,
-    forwardedProto: request.headers.get('x-forwarded-proto'),
-    fallbackProtocol: request.nextUrl.protocol,
-  })
-  const session = (await resolveSessionCookie(request.headers.get('cookie') ?? '', secure))?.valid
-
-  // Sin cookie válida no hay sesión que revocar (el cierre es idempotente).
-  if (session) {
+  const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET
+  const tokens = new Map<string, Record<string, unknown>>()
+  for (const { name, value } of listSessionCookies(request.headers.get('cookie') ?? '')) {
     try {
-      await revokeSession(session)
-    } catch (error) {
-      console.error('No se pudo revocar la sesión al cerrar', error)
-      return apiError('Could not revoke the session', 500)
+      const token = await decode({ token: value, secret: secret as string, salt: name })
+      if (token && typeof token.sid === 'string' && token.sid.length > 0) tokens.set(token.sid, token)
+    } catch {
+      // Ilegible, de otra firma o caducada: no hay nada que revocar.
     }
+  }
+
+  // Se intentan todas aunque una falle; basta una que falle para no dar el cierre por hecho.
+  const results = await Promise.allSettled([...tokens.values()].map((token) => revokeSession(token)))
+  const failed = results.filter((r) => r.status === 'rejected')
+  if (failed.length > 0) {
+    console.error('No se pudo revocar la sesión al cerrar', (failed[0] as PromiseRejectedResult).reason)
+    return apiError('Could not revoke the session', 500)
   }
   return NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } })
 }

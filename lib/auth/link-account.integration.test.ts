@@ -79,22 +79,13 @@ vi.mock('next-auth', async (importOriginal) => {
 
 import { emptyTestDatabase } from '@/lib/mongodb/test-database'
 
-// El callback `jwt` lee la cookie vigente (`next/headers`) para conservar `sid` y
-// `authAt` en un vínculo: fuera de una petición no hay cookie, así que se
-// sustituye por el token que corresponde a la sesión de prueba.
+// El callback `jwt` lee la cabecera `cookie` cruda (`next/headers`) para negarse a
+// abrir sesión con una cookie de sesión presente: fuera de una petición no hay
+// cabecera, así que se controla desde la prueba.
+const request = vi.hoisted(() => ({ cookie: '' }))
 vi.mock('next/headers', () => ({
-  cookies: async () => ({ toString: () => '' }),
-  headers: async () => new Headers(),
-}))
-vi.mock('@/lib/auth/session-cookie', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/auth/session-cookie')>()),
-  resolveSessionCookie: async () =>
-    current.session
-      ? {
-          isLink: true,
-          valid: { sid: 'sid-integracion', authAt: current.session.user.authAt, userId: current.session.user.id },
-        }
-      : null,
+  cookies: async () => ({ set: () => undefined }),
+  headers: async () => new Headers(request.cookie ? { cookie: request.cookie } : {}),
 }))
 
 const suite = config.throwaway ? describe : describe.skip
@@ -126,6 +117,7 @@ suite('vinculación de una cuenta OAuth contra Mongo', () => {
 
   beforeEach(async () => {
     current.session = null
+    request.cookie = ''
     await emptyTestDatabase(db)
     await db.collection('users').insertOne({
       _id: new ObjectId(USER_ID),
@@ -151,7 +143,7 @@ suite('vinculación de una cuenta OAuth contra Mongo', () => {
     expect(await db.collection('accounts').countDocuments({})).toBe(0)
   })
 
-  it('con una sesión reciente acepta la vinculación y conserva el sello de entrada', async () => {
+  it('con una sesión reciente acepta la vinculación', async () => {
     const authAt = Date.now() - 9 * MINUTE
     current.session = { user: { id: USER_ID, authAt } }
 
@@ -161,18 +153,19 @@ suite('vinculación de una cuenta OAuth contra Mongo', () => {
     expect(linked?.provider).toBe('google')
     expect(linked?.providerAccountId).toBe('google-ana')
 
-    // La vuelta OAuth sobre una cuenta que ya tiene sesión es una vinculación,
-    // no una entrada nueva: el sello (`authAt`) del token no se refresca. Si se
-    // refrescara, vincular el proveedor alargaría la vida de la sesión y
-    // saltaría la guarda de reautenticación del borrado de cuenta.
-    const token = await jwt({
-      token: {},
-      user: { id: USER_ID },
-      account: { provider: 'google' },
-    })
+    // Pero el retorno OAuth con una cookie de sesión en la petición NO abre
+    // sesión (decisión de Manuel, 17/12): no se conserva nada, el usuario vuelve
+    // a /login. La cuenta ya queda vinculada en base, sin dar acceso a nadie que
+    // no tuviera ya la sesión.
+    request.cookie = 'authjs.session-token=vieja'
+    expect(await jwt({ token: {}, user: { id: USER_ID }, account: { provider: 'google' } })).toBeNull()
+
+    // Sin cookie de sesión, login normal con sid y authAt nuevos.
+    request.cookie = ''
+    const token = await jwt({ token: {}, user: { id: USER_ID }, account: { provider: 'google' } })
     expect(token?.id).toBe(USER_ID)
-    expect(token?.authAt).toBe(authAt)
-    expect((token as { sid?: string } | null)?.sid).toBe('sid-integracion')
+    expect((token as { sid?: string } | null)?.sid).toEqual(expect.any(String))
+    expect(token?.authAt).not.toBe(authAt)
   })
 
   it('sin sesión previa y sin alta nueva en la petición, no vincula (cookie revocada o ausente)', async () => {

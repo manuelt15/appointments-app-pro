@@ -11,9 +11,9 @@ const mocks = vi.hoisted(() => ({
   innerLinkAccount: vi.fn(),
   usersFindOne: vi.fn(),
   revokedFindOne: vi.fn(),
-  getToken: vi.fn(),
   cookieHeader: '',
-  requestHeaders: {} as Record<string, string>,
+  headersThrow: false,
+  cookieSet: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({
@@ -41,10 +41,14 @@ vi.mock('@/lib/legal/oauth-consent', () => ({
   consumePrivacyConsent: async () => ({ privacyAcceptedAt: new Date() }),
   enforcePrivacyAtSignUp: vi.fn(),
 }))
-// El jwt de auth.ts lee la cookie vigente (`next/headers`) para distinguir vínculo de inicio real.
+// El callback `jwt` lee la cabecera `cookie` CRUDA de la petición. Fuera de una
+// petición `headers()` lanza; el mock lo reproduce con `headersThrow`.
 vi.mock('next/headers', () => ({
-  cookies: async () => ({ toString: () => mocks.cookieHeader }),
-  headers: async () => new Headers(mocks.requestHeaders),
+  headers: async () => {
+    if (mocks.headersThrow) throw new Error('headers() fuera de un ámbito de petición')
+    return new Headers(mocks.cookieHeader ? { cookie: mocks.cookieHeader } : {})
+  },
+  cookies: async () => ({ set: mocks.cookieSet }),
 }))
 vi.mock('@/lib/mongodb/client', () => ({
   connectMongoClient: Promise.resolve({}),
@@ -60,7 +64,7 @@ vi.mock('@/lib/mongodb/client', () => ({
 
 const USER = '65a1b2c3d4e5f6071829ab01'
 const OTHER = '65a1b2c3d4e5f6071829ab02'
-const SECRET = 'secreto-de-prueba-vinculo'
+const SECRET = 'secreto-de-prueba'
 const SECURE_NAME = '__Secure-authjs.session-token'
 const PLAIN_NAME = 'authjs.session-token'
 const MINUTE = 60 * 1000
@@ -84,13 +88,10 @@ beforeEach(async () => {
   mocks.cookie = null
   mocks.usersFindOne.mockResolvedValue({ _id: 'row' })
   mocks.revokedFindOne.mockResolvedValue(null)
-  mocks.getToken.mockReset()
-  mocks.getToken.mockResolvedValue(null)
   mocks.cookieHeader = ''
-  mocks.requestHeaders = { 'x-forwarded-proto': 'https' }
+  mocks.cookieSet.mockReset()
+  mocks.headersThrow = false
   process.env.AUTH_SECRET = SECRET
-  delete process.env.AUTH_URL
-  delete process.env.NEXTAUTH_URL
   mocks.innerLinkAccount.mockResolvedValue({ linked: true })
   mocks.innerCreateUser.mockImplementation(async (u: object) => ({ ...u, id: OTHER }))
   // Misma instancia del módulo (y de su AsyncLocalStorage) que verá auth.ts.
@@ -187,118 +188,93 @@ describe('008: la vinculación comparte la validación de la sesión', () => {
   })
 })
 
-describe('008: continuidad del vínculo OAuth en el callback jwt de auth.ts', () => {
-  it('con una sesión viva del mismo usuario, la continuación conserva sid y authAt de la cookie', async () => {
-    const authAt = Date.now() - 2 * MINUTE
-    mocks.cookieHeader = await cookieFor(SECURE_NAME, { id: USER, sid: 'sid-A', authAt })
+describe('008: login OAuth con cualquier cookie de sesión presente = sin sesión (fail closed)', () => {
+  const oauthLogin = () =>
+    mocks.config!.callbacks.jwt({ token: {}, user: { id: USER }, account: { provider: 'github' } })
 
-    const token = await mocks.config!.callbacks.jwt({
-      token: {},
-      user: { id: USER },
-      account: { provider: 'github' },
-    })
-
-    expect(token).toMatchObject({ id: USER, sid: 'sid-A', authAt })
-  })
-
-  it('sin sesión viva (cookie revocada): es un VÍNCULO sin continuidad y el callback devuelve null', async () => {
-    mocks.cookieHeader = await cookieFor(SECURE_NAME, { id: USER, sid: 'sid-revocada', authAt: Date.now() - 2 * MINUTE })
-    mocks.revokedFindOne.mockResolvedValue({ _id: 'sid-revocada' })
-
-    const token = await mocks.config!.callbacks.jwt({
-      token: {},
-      user: { id: USER },
-      account: { provider: 'github' },
-    })
-
-    expect(token).toBeNull()
-  })
-
-  it('revocación intercalada: la sesión se revoca entre linkAccount y jwt → null', async () => {
-    // La cookie es válida cuando se vincula y pasa a revocada antes del callback.
-    mocks.cookieHeader = await cookieFor(SECURE_NAME, { id: USER, sid: 'sid-A', authAt: Date.now() - 2 * MINUTE })
-    mocks.revokedFindOne.mockResolvedValueOnce(null).mockResolvedValue({ _id: 'sid-A' })
-
-    const first = await mocks.config!.callbacks.jwt({ token: { id: USER, sid: 'sid-A', authAt: Date.now() - 2 * MINUTE } })
-    expect(first).not.toBeNull()
-    const token = await mocks.config!.callbacks.jwt({
-      token: {},
-      user: { id: USER },
-      account: { provider: 'github' },
-    })
-
-    expect(token).toBeNull()
-  })
-
-  it('una cookie de OTRO usuario no se hereda: devuelve null', async () => {
-    mocks.cookieHeader = await cookieFor(SECURE_NAME, { id: OTHER, sid: 'sid-otro', authAt: Date.now() - 2 * MINUTE })
-
-    const token = await mocks.config!.callbacks.jwt({
-      token: {},
-      user: { id: USER },
-      account: { provider: 'github' },
-    })
-
-    expect(token).toBeNull()
-  })
-
-  it('un inicio de sesión real (sin cookie previa) sella sid y authAt nuevos', async () => {
-    const token = await mocks.config!.callbacks.jwt({
-      token: {},
-      user: { id: USER },
-      account: { provider: 'github' },
-    })
+  it('sin ninguna cookie de sesión: login normal con sid y authAt nuevos', async () => {
+    const token = await oauthLogin()
 
     expect(token).toMatchObject({ id: USER, sid: expect.any(String), authAt: expect.any(Number) })
+    expect(mocks.cookieSet).not.toHaveBeenCalled()
   })
 
-  it('una cookie de una cuenta que ya no existe no es un vínculo: es un inicio real', async () => {
-    mocks.cookieHeader = await cookieFor(SECURE_NAME, { id: OTHER, sid: 'sid-muerta', authAt: Date.now() - 2 * MINUTE })
-    // La primera consulta (¿existe el usuario de la cookie?) da no; las demás sí.
-    mocks.usersFindOne.mockResolvedValueOnce(null)
+  it('con una cookie ajena que no es de sesión: login normal', async () => {
+    mocks.cookieHeader = 'theme=dark; authjs.callback-url=%2Fhome; authjs.csrf-token=abc'
 
-    const token = await mocks.config!.callbacks.jwt({
-      token: {},
-      user: { id: USER },
-      account: { provider: 'github' },
-    })
-
-    expect(token).toMatchObject({ id: USER, sid: expect.any(String) })
+    expect(await oauthLogin()).toMatchObject({ id: USER, sid: expect.any(String) })
   })
 
-  it('con las dos cookies de sesiones distintas, en https vincula con el sid de la segura y en http con el de la normal', async () => {
-    const authAt = Date.now() - 2 * MINUTE
-    const both = `${await cookieFor(SECURE_NAME, { id: USER, sid: 'sid-segura', authAt })}; ${await cookieFor(PLAIN_NAME, { id: USER, sid: 'sid-normal', authAt })}`
-    const link = () =>
-      mocks.config!.callbacks.jwt({ token: {}, user: { id: USER }, account: { provider: 'github' } })
-    mocks.cookieHeader = both
+  it.each([
+    ['segura', `${SECURE_NAME}=algo`],
+    ['normal', `${PLAIN_NAME}=algo`],
+    ['__Host-', '__Host-authjs.session-token=algo'],
+    ['fragmentada', `${SECURE_NAME}.0=a; ${SECURE_NAME}.1=b`],
+    ['repetida', `${PLAIN_NAME}=uno; ${PLAIN_NAME}=dos`],
+    ['ilegible', `${PLAIN_NAME}=%%%basura`],
+    ['vacía', `${PLAIN_NAME}=`],
+    ['segura y normal a la vez', `${SECURE_NAME}=a; ${PLAIN_NAME}=b`],
+  ])('con la cookie de sesión %s devuelve null', async (_nombre, header) => {
+    mocks.cookieHeader = `a=1; ${header}; b=2`
 
-    mocks.requestHeaders = { 'x-forwarded-proto': 'https' }
-    expect(await link()).toMatchObject({ sid: 'sid-segura', authAt })
-    mocks.requestHeaders = { 'x-forwarded-proto': 'http' }
-    expect(await link()).toMatchObject({ sid: 'sid-normal', authAt })
+    expect(await oauthLogin()).toBeNull()
   })
 
-  it('dos sesiones independientes del mismo usuario: vincular en una conserva SU sid, no el de la otra', async () => {
-    const authAt = Date.now() - 2 * MINUTE
-    mocks.requestHeaders = { 'x-forwarded-proto': 'http' }
+  it('con una cookie REAL válida del mismo usuario devuelve null: no conserva sid ni authAt', async () => {
+    mocks.cookieHeader = await cookieFor(SECURE_NAME, { id: USER, sid: 'sid-viva', authAt: Date.now() - 2 * MINUTE })
 
-    mocks.cookieHeader = await cookieFor(PLAIN_NAME, { id: USER, sid: 'sid-A', authAt })
-    const a = await mocks.config!.callbacks.jwt({ token: {}, user: { id: USER }, account: { provider: 'github' } })
-    mocks.cookieHeader = await cookieFor(PLAIN_NAME, { id: USER, sid: 'sid-B', authAt })
-    const b = await mocks.config!.callbacks.jwt({ token: {}, user: { id: USER }, account: { provider: 'github' } })
-
-    expect(a.sid).toBe('sid-A')
-    expect(b.sid).toBe('sid-B')
+    expect(await oauthLogin()).toBeNull()
   })
 
-  it('la cookie con el sid exacto: una cookie sin sid o con sid vacío no se completa con otra lectura', async () => {
-    const authAt = Date.now() - 2 * MINUTE
-    mocks.cookieHeader = await cookieFor(SECURE_NAME, { id: USER, authAt })
-    mocks.cookie = { id: USER, sid: 'sid-de-auth', authAt } // lo que auth() daría en otra lectura
+  it('con una cookie real REVOCADA devuelve null', async () => {
+    mocks.cookieHeader = await cookieFor(PLAIN_NAME, { id: USER, sid: 'sid-revocada', authAt: Date.now() - 2 * MINUTE })
+    mocks.revokedFindOne.mockResolvedValue({ _id: 'sid-revocada' })
 
-    const token = await mocks.config!.callbacks.jwt({ token: {}, user: { id: USER }, account: { provider: 'github' } })
+    expect(await oauthLogin()).toBeNull()
+  })
 
-    expect(token).toBeNull()
+  it('fuera de una petición (headers() lanza) devuelve null: fail closed', async () => {
+    mocks.headersThrow = true
+
+    expect(await oauthLogin()).toBeNull()
+  })
+
+  it('al devolver null borra TODAS las cookies de sesión de la cabecera (si no, el segundo intento rebotaría)', async () => {
+    mocks.cookieHeader = `${SECURE_NAME}.0=a; ${SECURE_NAME}.1=b; ${PLAIN_NAME}=c; __Host-authjs.session-token=d; tema=oscuro`
+
+    await oauthLogin()
+
+    const cleared = mocks.cookieSet.mock.calls.map(([c]) => c)
+    expect(cleared.map((c) => c.name).sort()).toEqual(
+      ['__Host-authjs.session-token', PLAIN_NAME, `${SECURE_NAME}.0`, `${SECURE_NAME}.1`].sort(),
+    )
+    for (const c of cleared) {
+      expect(c).toMatchObject({ value: '', path: '/', maxAge: 0 })
+      expect(c.expires.getTime()).toBe(0)
+      expect(c.secure).toBe(c.name.startsWith('__'))
+    }
+  })
+
+  it('si no puede borrarlas (cookies() de solo lectura) sigue devolviendo null', async () => {
+    mocks.cookieHeader = `${PLAIN_NAME}=c`
+    mocks.cookieSet.mockImplementation(() => { throw new Error('solo lectura') })
+
+    expect(await oauthLogin()).toBeNull()
+  })
+
+  it('un segundo intento tras el borrado (cabecera ya sin cookies de sesión) entra normal: no hay bucle', async () => {
+    mocks.cookieHeader = `${PLAIN_NAME}=vieja`
+    expect(await oauthLogin()).toBeNull()
+
+    mocks.cookieHeader = 'tema=oscuro' // el navegador aplicó los Set-Cookie de borrado
+    expect(await oauthLogin()).toMatchObject({ id: USER, sid: expect.any(String) })
+  })
+
+  it('las renovaciones y el resto de llamadas al callback no miran la cabecera', async () => {
+    mocks.headersThrow = true
+    mocks.cookieHeader = `${PLAIN_NAME}=x`
+    const token = { id: USER, sid: 'sid-1', authAt: Date.now() - MINUTE }
+
+    expect(await mocks.config!.callbacks.jwt({ token: { ...token } })).toMatchObject(token)
   })
 })
