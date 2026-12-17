@@ -145,11 +145,12 @@ export async function deleteUserRow(userId: string): Promise<void> {
 /**
  * Barrido completo de un negocio y su cuenta, con la identidad al final de todo.
  *
- * Dos barridos de claves y candados: el segundo, justo antes de borrar la
- * identidad, alcanza una clave que se colara en un `POST /api/api-keys` ya
- * autorizado mientras se limpiaba. La fila de `users` se borra después de ese
- * segundo barrido: si falla, la cuenta sigue marcada y la tarea programada
- * puede terminar el trabajo en la pasada siguiente.
+ * Dos barridos de claves, candados y empleados: el segundo, justo antes de
+ * borrar la identidad, alcanza una clave o un empleado que se colaran en un
+ * `POST /api/api-keys` o `POST /api/employees` ya autorizados mientras se
+ * limpiaba. La fila de `users` se borra después de ese segundo barrido: si
+ * falla, la cuenta sigue marcada y la tarea programada puede terminar el
+ * trabajo en la pasada siguiente.
  * Idempotente: repetirlo solo devuelve ceros.
  */
 export async function purgeAccountRecords(target: PurgeTarget): Promise<DeletionCounts> {
@@ -183,6 +184,9 @@ export async function purgeAccountRecords(target: PurgeTarget): Promise<Deletion
 
   counts.apiKeys += (await ApiKey.deleteMany({ businessId })).deletedCount
   await SchedulingLock.deleteMany(lockFilter(businessId))
+  // Un alta de empleado ya autorizada puede colarse entre el primer barrido y
+  // el borrado de la identidad: se repite para no dejar la ficha huérfana.
+  counts.employees += (await Employee.deleteMany({ businessId })).deletedCount
 
   // La identidad, la última. Hasta aquí la marca es lo que permite reintentar.
   await deleteUserRow(userId)
