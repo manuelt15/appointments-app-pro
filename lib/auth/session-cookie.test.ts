@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { listSessionCookies, sessionCookieNames } from './session-cookie'
+import { listSessionCookies, sessionCookieNames, withExpiredSessionCookies } from './session-cookie'
 
 // La utilidad lee la cabecera `Cookie` CRUDA (como la recibe Auth.js), sin
 // decodificar nada y sin depender del protocolo ni de `cookies()` de Next.
@@ -46,9 +46,36 @@ describe('listSessionCookies: las cookies de sesión de la cabecera cruda', () =
     expect(list.map((c) => c.value).sort()).toEqual(['a0a1', 'b0b1'])
   })
 
-  it('una cookie ilegible o vacía cuenta como presente', () => {
-    expect(listSessionCookies(`${PLAIN}=`)).toEqual([{ name: PLAIN, value: '' }])
+  it('una cookie ilegible cuenta como presente; una vacía (lo que queda tras un borrado) no', () => {
+    expect(listSessionCookies(`${PLAIN}=`)).toEqual([])
+    expect(listSessionCookies(`${SECURE}.0=; ${SECURE}.1=`)).toEqual([])
     expect(listSessionCookies(`${PLAIN}=%%%no-es-un-jwe`)).toHaveLength(1)
+  })
+
+  it('withExpiredSessionCookies caduca las cookies de sesión vacías y no toca el resto', async () => {
+    const res = new Response(null, { status: 302, headers: { location: '/home' } })
+    res.headers.append('set-cookie', `${SECURE}=; Path=/; Secure; HttpOnly; SameSite=lax`)
+    res.headers.append('set-cookie', `${PLAIN}.0=; Path=/; Max-Age=0; HttpOnly; SameSite=lax`)
+    res.headers.append('set-cookie', `${SECURE}=valor; Path=/; Secure; HttpOnly`)
+    res.headers.append('set-cookie', 'otra=; Path=/')
+
+    const fixed = withExpiredSessionCookies(res)
+    const lines = fixed.headers.getSetCookie()
+
+    expect(fixed.status).toBe(302)
+    expect(fixed.headers.get('location')).toBe('/home')
+    expect(lines[0]).toMatch(/^__Secure-authjs\.session-token=; Path=\/; Expires=Thu, 01 Jan 1970.*Max-Age=0.*; Secure/)
+    expect(lines[1]).toMatch(/^authjs\.session-token\.0=;.*Max-Age=0/)
+    expect(lines[1]).not.toMatch(/Secure/)
+    expect(lines[2]).toBe(`${SECURE}=valor; Path=/; Secure; HttpOnly`)
+    expect(lines[3]).toBe('otra=; Path=/')
+  })
+
+  it('sin cookies de sesión vacías devuelve la misma respuesta', () => {
+    const res = new Response(null)
+    res.headers.append('set-cookie', 'a=1; Path=/')
+
+    expect(withExpiredSessionCookies(res)).toBe(res)
   })
 
   it('no confunde cookies parecidas que no son de sesión', () => {

@@ -212,7 +212,6 @@ describe('008: login OAuth con cualquier cookie de sesión presente = sin sesió
     ['fragmentada', `${SECURE_NAME}.0=a; ${SECURE_NAME}.1=b`],
     ['repetida', `${PLAIN_NAME}=uno; ${PLAIN_NAME}=dos`],
     ['ilegible', `${PLAIN_NAME}=%%%basura`],
-    ['vacía', `${PLAIN_NAME}=`],
     ['segura y normal a la vez', `${SECURE_NAME}=a; ${PLAIN_NAME}=b`],
   ])('con la cookie de sesión %s devuelve null', async (_nombre, header) => {
     mocks.cookieHeader = `a=1; ${header}; b=2`
@@ -220,7 +219,13 @@ describe('008: login OAuth con cualquier cookie de sesión presente = sin sesió
     expect(await oauthLogin()).toBeNull()
   })
 
-  it('con una cookie REAL válida del mismo usuario devuelve null: no conserva sid ni authAt', async () => {
+  it('con una cookie de sesión VACÍA (lo que deja un borrado) y nada más: login normal', async () => {
+    mocks.cookieHeader = `${SECURE_NAME}=; ${PLAIN_NAME}.0=`
+
+    expect(await oauthLogin()).toMatchObject({ id: USER, sid: expect.any(String) })
+  })
+
+  it('con una cookie real válida del mismo usuario devuelve null: no conserva sid ni authAt', async () => {
     mocks.cookieHeader = await cookieFor(SECURE_NAME, { id: USER, sid: 'sid-viva', authAt: Date.now() - 2 * MINUTE })
 
     expect(await oauthLogin()).toBeNull()
