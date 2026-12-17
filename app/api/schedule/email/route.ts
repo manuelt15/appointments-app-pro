@@ -23,6 +23,9 @@ export async function POST(request: NextRequest) {
   const locale = requestLocale(request)
   const auth = await resolveAuth(request)
   if (!auth) return apiError('Unauthorized', 401)
+  // La clave delegada no recibe direcciones de correo por esta vía, ni con
+  // proveedor ni sin él: la sesión humana es la única que ve destinatarios.
+  const isHumanSession = auth.authType === 'session'
 
   const body = await request.json().catch(() => ({}))
   await connectDB()
@@ -67,7 +70,9 @@ export async function POST(request: NextRequest) {
       sent: 0,
       prepared: ready.length,
       skipped,
-      recipients: ready.map((message) => ({ name: message.employeeName, to: message.to })),
+      ...(isHumanSession
+        ? { recipients: ready.map((message) => ({ name: message.employeeName, to: message.to })) }
+        : {}),
       configured: false,
     })
   }
@@ -85,7 +90,12 @@ export async function POST(request: NextRequest) {
       }
       failed.push({
         employeeName: message.employeeName,
-        reason: error instanceof Error ? error.message : t(locale, 'shifts.error.delivery'),
+        // El texto del proveedor puede nombrar al destinatario: a la clave
+        // delegada solo le llega un motivo genérico.
+        reason:
+          isHumanSession && error instanceof Error
+            ? error.message
+            : t(locale, 'shifts.error.delivery'),
       })
     }
   }
