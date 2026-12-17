@@ -76,8 +76,9 @@ async function signIn(userId: string, authAgoMs = 0) {
   const { encode } = await import('next-auth/jwt')
   const token = await encode({
     // `authAt` es el sello que pone el callback jwt al entrar: la edad de la
-    // sesión se mide desde ahí.
-    token: { id: userId, name: 'Ana', email: 'ana@example.com', authAt: Date.now() - authAgoMs },
+    // sesión se mide desde ahí. Desde 008 el callback jwt exige además un `sid`
+    // sellado al iniciar sesión: sin él la sesión no vale.
+    token: { id: userId, name: 'Ana', email: 'ana@example.com', authAt: Date.now() - authAgoMs, sid: `sid-${userId}-${authAgoMs}` },
     secret: process.env.AUTH_SECRET!,
     salt: 'authjs.session-token',
   })
