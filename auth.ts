@@ -4,10 +4,26 @@ import GitHub from 'next-auth/providers/github'
 import { MongoDBAdapter } from '@auth/mongodb-adapter'
 import { connectMongoClient } from '@/lib/mongodb/client'
 import { consumePrivacyConsent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth-consent'
-import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists, revokeSessionOnSignOut } from '@/lib/auth/session-user'
+import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists } from '@/lib/auth/session-user'
+import { revokeSessionOnSignOut } from '@/lib/auth/revoked-sessions'
 import { authConfig } from './auth.config'
 
 const adapter = MongoDBAdapter(connectMongoClient)
+
+// Cuentas que `createUser` acaba de crear en ESTA petición. Auth.js llama a
+// `createUser` y enseguida a `linkAccount` para el alta inicial con proveedor, y
+// es la única vinculación que puede hacerse sin una sesión previa. Cualquier
+// otra vinculación es un cambio de credenciales de una cuenta existente y exige
+// una sesión viva (no revocada ni caducada) del mismo usuario y entrada reciente.
+// El permiso se gasta al usarse y caduca en un minuto.
+const FRESH_USER_TTL_MS = 60 * 1000
+const freshUsers = new Map<string, number>()
+
+function consumeFreshUser(userId: string): boolean {
+  const createdAt = freshUsers.get(userId)
+  freshUsers.delete(userId)
+  return createdAt !== undefined && Date.now() - createdAt <= FRESH_USER_TTL_MS
+}
 
 async function readCurrentSession(): Promise<Session | null> {
   return auth()
@@ -21,13 +37,24 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const consent = await consumePrivacyConsent()
       if (!consent) throw new Error('Current privacy acceptance is required to create an OAuth account')
       const onboarding = { ...user, ...consent, onboardingWithoutBusiness: true }
-      return adapter.createUser!(onboarding)
+      const created = await adapter.createUser!(onboarding)
+      freshUsers.set(created.id, Date.now())
+      return created
     },
     async linkAccount(account) {
-      const previous = (await readCurrentSession())?.user
-      if (!(await userStillExists(account.userId)) ||
-          (previous?.id === account.userId && !hasRecentAuthentication(previous.authAt))) {
+      if (!(await userStillExists(account.userId))) {
         throw new Error('A recent sign-in is required to link an account')
+      }
+      if (!consumeFreshUser(account.userId)) {
+        // Vinculación a una cuenta que ya existía. Auth.js decide el vínculo con
+        // el JWT de la cookie decodificado directamente, sin pasar por el
+        // callback `jwt`: aquí se vuelve a pasar por `auth()`, que sí lo hace, y
+        // una cookie revocada, caducada o sin `sid` da `null` y NO vale. Antes
+        // un `null` permitía vincular.
+        const previous = (await readCurrentSession())?.user
+        if (previous?.id !== account.userId || !hasRecentAuthentication(previous.authAt)) {
+          throw new Error('A recent sign-in is required to link an account')
+        }
       }
       return (await adapter.linkAccount!(account)) ?? null
     },
@@ -58,10 +85,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ],
   events: {
     // Auth.js lo emite en el servidor al cerrar sesión, con el token que
-    // llevaba la cookie. Apunta SOLO esa sesión como revocada (por su `sid`)
-    // hasta que habría caducado; las demás del mismo usuario siguen. Si la
-    // escritura falla, Auth.js lo registra y borra igualmente la cookie del
-    // navegador, pero una copia del token seguiría valiendo hasta caducar.
+    // llevaba la cookie. Es la SEGUNDA red: el cierre que ve el usuario sale de
+    // `POST /api/session/logout`, que responde error si no puede escribir.
+    // Aquí Auth.js captura y registra un fallo y borra la cookie igualmente.
     signOut: revokeSessionOnSignOut,
   },
 })

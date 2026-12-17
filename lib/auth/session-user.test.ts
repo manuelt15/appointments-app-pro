@@ -2,11 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // La consulta de existencia va por el driver: el callback de NextAuth no debe
 // depender de un modelo de Mongoose que el adaptador no conoce.
-const mocks = vi.hoisted(() => ({ findOne: vi.fn() }))
+const mocks = vi.hoisted(() => ({ findOne: vi.fn(), revokedFindOne: vi.fn() }))
 
 vi.mock('@/lib/mongodb/client', () => ({
   clientPromise: Promise.resolve({
-    db: () => ({ collection: () => ({ findOne: mocks.findOne }) }),
+    db: () => ({
+      collection: (name: string) =>
+        name === 'revokedsessions'
+          ? { findOne: mocks.revokedFindOne, createIndex: vi.fn() }
+          : { findOne: mocks.findOne },
+    }),
   }),
 }))
 
@@ -15,29 +20,34 @@ import { jwtWithExistenceCheck, sessionWithAuthAge, userStillExists } from './se
 const params = (token: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
   ({ token, user: undefined, account: undefined, ...extra }) as never
 
+// Un token con la forma que el servidor acepta: sid propio e inicio reciente.
+const live = (extra: Record<string, unknown> = {}) =>
+  ({ id: '65a1b2c3d4e5f6071829ab01', sid: 'sid-1', authAt: Date.now() - 1000, ...extra })
+
 const sessionParams = (session: unknown, token: Record<string, unknown>) =>
   ({ session, token } as never)
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.findOne.mockResolvedValue({ _id: 'row' })
+  mocks.revokedFindOne.mockResolvedValue(null)
 })
 
 describe('revocación de la sesión al borrar la cuenta', () => {
   it('devuelve null cuando el usuario del token ya no existe', async () => {
     mocks.findOne.mockResolvedValue(null)
 
-    expect(await jwtWithExistenceCheck(params({ id: '65a1b2c3d4e5f6071829ab01' }))).toBeNull()
+    expect(await jwtWithExistenceCheck(params(live()))).toBeNull()
   })
 
   it('devuelve null también cuando el token trae un id que no es un ObjectId', async () => {
     mocks.findOne.mockResolvedValue(null)
 
-    expect(await jwtWithExistenceCheck(params({ id: 'usuario-borrado' }))).toBeNull()
+    expect(await jwtWithExistenceCheck(params(live({ id: 'usuario-borrado' })))).toBeNull()
   })
 
   it('mantiene el token de un usuario vivo, sin tocar nada más', async () => {
-    const token = { id: '65a1b2c3d4e5f6071829ab01', provider: 'credentials', name: 'Ana' }
+    const token = live({ provider: 'credentials', name: 'Ana' })
 
     expect(await jwtWithExistenceCheck(params(token))).toEqual(token)
   })
@@ -55,8 +65,8 @@ describe('revocación de la sesión al borrar la cuenta', () => {
     expect(result).toMatchObject({ id: '65a1b2c3d4e5f6071829ab01', provider: 'google' })
   })
 
-  it('no consulta la base de datos cuando el token no trae id', async () => {
-    expect(await jwtWithExistenceCheck(params({}))).toEqual({})
+  it('no consulta la base de datos cuando el token no trae id (y no es una sesión válida)', async () => {
+    expect(await jwtWithExistenceCheck(params({}))).toBeNull()
     expect(mocks.findOne).not.toHaveBeenCalled()
   })
 
@@ -93,13 +103,14 @@ describe('antigüedad de la sesión', () => {
 
   it('conserva el sello de la misma sesión en una continuación OAuth', async () => {
     const id = '65a1b2c3d4e5f6071829ab01'
-    const previous = { id, authAt: 1000 }
+    const authAt = Date.now() - 5 * 60 * 1000
+    const previous = { id, authAt }
     expect(await jwtWithExistenceCheck(params({}, { user: { id }, account: { provider: 'google' } }), previous))
-      .toMatchObject({ id, authAt: 1000 })
+      .toMatchObject({ id, authAt })
   })
 
   it('no vuelve a sellar el token en cada petición: la antigüedad no se reinicia', async () => {
-    const token = { id: '65a1b2c3d4e5f6071829ab01', authAt: 1000 }
+    const token = live({ authAt: Date.now() - 5000 })
 
     expect(await jwtWithExistenceCheck(params(token))).toEqual(token)
   })

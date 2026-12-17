@@ -156,14 +156,18 @@ suite('vinculación de una cuenta OAuth contra Mongo', () => {
     expect(token?.authAt).toBe(authAt)
   })
 
-  it('en un alta nueva, sin sesión previa, enlaza sin exigir una entrada reciente', async () => {
-    // Aquí no hay sesión que proteger: el usuario acaba de crear su cuenta con
-    // el proveedor. La guarda solo aplica cuando ya había una sesión abierta.
+  it('sin sesión previa y sin alta nueva en la petición, no vincula (cookie revocada o ausente)', async () => {
+    // Un `null` de `auth()` ya no es permiso: la cookie puede ser una revocada y
+    // vincular un proveedor a la cuenta sería tomarla. Solo el alta inicial
+    // (createUser + linkAccount en la misma petición) enlaza sin sesión, y eso
+    // lo cubre lib/auth/link-revoked-session.test.ts.
     expect(current.session).toBeNull()
 
-    await expect(linkAccount(oauthAccount('google-nueva'))).resolves.toBeTruthy()
+    await expect(linkAccount(oauthAccount('google-nueva'))).rejects.toThrow(
+      'A recent sign-in is required to link an account',
+    )
     expect(
       await db.collection('accounts').countDocuments({ providerAccountId: 'google-nueva' }),
-    ).toBe(1)
+    ).toBe(0)
   })
 })

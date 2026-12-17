@@ -23,6 +23,7 @@ export const es = {
   'nav.signedInWith': 'Sesión iniciada con {name}',
   'nav.email': 'correo electrónico',
   'nav.signOut': 'Cerrar sesión',
+  'nav.signOutFailed': 'No se ha podido cerrar la sesión. Comprueba la conexión e inténtalo de nuevo.',
   'common.cancel': 'Cancelar',
 
   // Ajustes: cabecera y tarjeta de claves

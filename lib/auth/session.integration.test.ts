@@ -37,10 +37,13 @@ let getSession: GetHandler
 let client: MongoClient
 let db: Db
 
-async function signToken(id: string): Promise<string> {
+async function signToken(
+  id: string,
+  extra: Record<string, unknown> = { sid: 'sid-integracion', authAt: Date.now() - 1000 },
+): Promise<string> {
   const { encode } = await import('next-auth/jwt')
   return encode({
-    token: { id, name: 'Ana', email: 'ana@example.com' },
+    token: { id, name: 'Ana', email: 'ana@example.com', ...extra },
     secret: process.env.AUTH_SECRET!,
     salt: COOKIE_NAME,
   })
@@ -125,5 +128,36 @@ suite('sesión JWT contra Mongo: la cuenta borrada no conserva la sesión', () =
     const { body } = await session(`${COOKIE_NAME}=${await signToken(new ObjectId().toHexString())}`)
 
     expect(body).toBeNull()
+  })
+
+  it('una sesión revocada no da sesión y otra del mismo usuario sí', async () => {
+    await seedUser()
+    await db.collection('revokedsessions').insertOne({
+      _id: 'sid-cerrada' as never,
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+
+    const cerrada = await session(`${COOKIE_NAME}=${await signToken(USER_ID, { sid: 'sid-cerrada', authAt: Date.now() - 1000 })}`)
+    const otra = await session(`${COOKIE_NAME}=${await signToken(USER_ID, { sid: 'sid-otra', authAt: Date.now() - 1000 })}`)
+
+    expect(cerrada.body).toBeNull()
+    expect(otra.body.user.id).toBe(USER_ID)
+  })
+
+  it('un token anterior a la revocación (sin sid) vuelve a pedir inicio de sesión', async () => {
+    await seedUser()
+
+    const { body } = await session(`${COOKIE_NAME}=${await signToken(USER_ID, {})}`)
+
+    expect(body).toBeNull()
+  })
+
+  it('el primer uso instala el índice TTL de revokedsessions', async () => {
+    await seedUser()
+    await session(`${COOKIE_NAME}=${await signToken(USER_ID)}`)
+
+    const index = (await db.collection('revokedsessions').indexes()).find((i) => i.name === 'revokedsessions_expiresAt_ttl')
+    expect(index?.key).toEqual({ expiresAt: 1 })
+    expect(index?.expireAfterSeconds).toBe(0)
   })
 })
