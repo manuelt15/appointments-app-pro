@@ -1,5 +1,16 @@
 # Pendientes — Shift App
 
+- **Auditoría del 2026-12-17: dos límites declarados (anotado el 2026-12-17).**
+  (1) El limitador de `lib/security/rate-limit.ts` (010) vive en memoria del proceso: el contador se
+  pierde al desplegar o reiniciar y cada instancia cuenta lo suyo. 60 peticiones por IP y ruta en
+  10 minutos. Upstash o Redis es una decisión aparte. Si se pone otro proxy delante de Vercel hay que
+  revisar de dónde sale la IP (`x-real-ip`, si no el último salto de `x-forwarded-for`).
+  (2) `appointments-app-pro-2026-12-17-009` (el ticket no acredita que se mostró el aviso) **sigue
+  abierto a propósito**: el servidor no puede saber qué pintó el cliente. La mitigación sin cambio
+  visible es una cookie de `proxy.ts` al servir `/login` y `/register` que el GET del ticket exija;
+  acredita que la página se pidió, no que se vio. Acreditarlo de verdad exige cambio visible o de
+  esquema. Decisión de Manuel.
+
 - **Auditoría AUTH del 2026-12-10: no integrar todavía.** [Handover](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-auth.md). Repetir `npm test` con el árbol MCP instalado y el build Turbopack con fuentes accesibles. Decisión de Manuel pendiente para `t_fca44dca` (proveedor de correo o retirar el alta por contraseña, con política para cuentas existentes).
 
 - **Revisar el icono en Vercel en el próximo despliegue (anotado el 2026-12-05).** El panel de
