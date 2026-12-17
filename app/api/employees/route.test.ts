@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { resolveAuth } from '@/lib/api/auth'
+import { userStillExists } from '@/lib/auth/session-user'
+import { Business } from '@/lib/mongodb/models/Business'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { GET, POST } from './route'
 
 vi.mock('@/lib/api/auth', () => ({ resolveAuth: vi.fn() }))
+vi.mock('@/lib/auth/session-user', () => ({ userStillExists: vi.fn() }))
 vi.mock('@/lib/mongodb/client', () => ({ connectDB: vi.fn(async () => undefined) }))
-vi.mock('@/lib/mongodb/models/Employee', () => ({ Employee: { create: vi.fn(), find: vi.fn() } }))
+vi.mock('@/lib/mongodb/models/Business', () => ({ Business: { exists: vi.fn() } }))
+vi.mock('@/lib/mongodb/models/Employee', () => ({
+  Employee: { create: vi.fn(), find: vi.fn(), deleteOne: vi.fn() },
+}))
 
 const post = (body: string) =>
   new NextRequest('http://localhost/api/employees', { method: 'POST', body })
@@ -68,8 +74,18 @@ describe('GET /api/employees', () => {
 describe('POST /api/employees', () => {
   beforeEach(() => {
     vi.mocked(resolveAuth).mockReset()
-    vi.mocked(resolveAuth).mockResolvedValue({ businessId: 'b1', authType: 'session' })
+    vi.mocked(resolveAuth).mockResolvedValue({
+      businessId: 'b1',
+      userId: 'u1',
+      authType: 'session',
+    })
     vi.mocked(Employee.create).mockReset()
+    vi.mocked(Employee.deleteOne).mockReset()
+    vi.mocked(Employee.deleteOne).mockResolvedValue({ deletedCount: 1 } as never)
+    vi.mocked(Business.exists).mockReset()
+    vi.mocked(Business.exists).mockResolvedValue({ _id: 'b1' } as never)
+    vi.mocked(userStillExists).mockReset()
+    vi.mocked(userStillExists).mockResolvedValue(true)
   })
 
   it('con una clave de API responde 403 y no crea el empleado', async () => {
@@ -100,5 +116,60 @@ describe('POST /api/employees', () => {
 
     expect(response.status).toBe(400)
     expect(Employee.create).not.toHaveBeenCalled()
+  })
+
+  it('crea el empleado si el negocio sigue existiendo y el dueño no está marcado', async () => {
+    vi.mocked(Employee.create).mockResolvedValue({
+      _id: 'e1',
+      businessId: 'b1',
+      fullName: 'Ana',
+    } as never)
+
+    const response = await POST(post(JSON.stringify({ fullName: 'Ana' })))
+
+    expect(response.status).toBe(201)
+    expect(Employee.create).toHaveBeenCalledWith(expect.objectContaining({ businessId: 'b1' }))
+    expect(Employee.deleteOne).not.toHaveBeenCalled()
+  })
+
+  it('si el negocio desaparece durante el alta, borra el empleado recién creado y responde 409', async () => {
+    // Carrera: la autorización resolvió el negocio y el borrado de cuenta lo
+    // eliminó antes de que terminara el `POST`.
+    vi.mocked(Employee.create).mockResolvedValue({
+      _id: 'e1',
+      businessId: 'b1',
+      fullName: 'Ana',
+    } as never)
+    vi.mocked(Business.exists).mockResolvedValue(null as never)
+
+    const response = await POST(post(JSON.stringify({ fullName: 'Ana' })))
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      success: false,
+      details: { reason: 'deletion-pending' },
+    })
+    expect(Employee.deleteOne).toHaveBeenCalledWith({ _id: 'e1' })
+    expect(vi.mocked(Employee.create).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(Business.exists).mock.invocationCallOrder[0],
+    )
+    expect(vi.mocked(Business.exists).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(Employee.deleteOne).mock.invocationCallOrder[0],
+    )
+  })
+
+  it('si el dueño está marcado para supresión durante el alta, borra el empleado recién creado y responde 409', async () => {
+    vi.mocked(Employee.create).mockResolvedValue({
+      _id: 'e1',
+      businessId: 'b1',
+      fullName: 'Ana',
+    } as never)
+    vi.mocked(userStillExists).mockResolvedValue(false)
+
+    const response = await POST(post(JSON.stringify({ fullName: 'Ana' })))
+
+    expect(response.status).toBe(409)
+    expect(Employee.deleteOne).toHaveBeenCalledWith({ _id: 'e1' })
+    expect(userStillExists).toHaveBeenCalledWith('u1')
   })
 })

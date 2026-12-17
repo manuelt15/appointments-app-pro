@@ -15,8 +15,9 @@ const employeesDeleteOne = vi.fn()
 const recordsDistinct = vi.fn()
 const businessesFind = vi.fn()
 const finishPendingDeletions = vi.fn()
+const reconcileOrphanEmployees = vi.fn()
 
-vi.mock('@/lib/account/deletion', () => ({ finishPendingDeletions }))
+vi.mock('@/lib/account/deletion', () => ({ finishPendingDeletions, reconcileOrphanEmployees }))
 
 vi.mock('@/lib/mongodb/client', () => ({
   connectDB: async () => {},
@@ -88,6 +89,7 @@ describe('GET /api/cron/retention', () => {
     recordsDistinct.mockReset()
     businessesFind.mockReset()
     finishPendingDeletions.mockReset()
+    reconcileOrphanEmployees.mockReset()
 
     shiftsFind.mockReturnValue(cursor([]))
     shiftsDeleteMany.mockResolvedValue({ deletedCount: 0 })
@@ -100,6 +102,12 @@ describe('GET /api/cron/retention', () => {
     recordsDistinct.mockResolvedValue([])
     businessesFind.mockReturnValue(cursor([]))
     finishPendingDeletions.mockResolvedValue({ completed: [], pending: [] })
+    reconcileOrphanEmployees.mockResolvedValue({
+      mode: 'simulacion',
+      wouldDelete: 0,
+      wouldDeleteByClass: { negocioInexistente: 0, sinPuntero: 0 },
+      review: { atypical: 0, missingDate: 0 },
+    })
     vi.stubEnv('CRON_SECRET', 'secreto-de-prueba')
   })
 
@@ -238,11 +246,53 @@ describe('GET /api/cron/retention', () => {
     expect(body.data.deletions).toEqual({ completed: 1, pending: 2 })
   })
 
+  it('reconcilia fichas huérfanas y devuelve el recuento de simulación en la respuesta', async () => {
+    reconcileOrphanEmployees.mockResolvedValue({
+      mode: 'simulacion',
+      wouldDelete: 3,
+      wouldDeleteByClass: { negocioInexistente: 2, sinPuntero: 1 },
+      review: { atypical: 1, missingDate: 1 },
+    })
+
+    const response = await GET(request('Bearer secreto-de-prueba'))
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(reconcileOrphanEmployees).toHaveBeenCalledTimes(1)
+    expect(body.data.orphanEmployees).toEqual({
+      mode: 'simulacion',
+      wouldDelete: 3,
+      wouldDeleteByClass: { negocioInexistente: 2, sinPuntero: 1 },
+      review: { atypical: 1, missingDate: 1 },
+    })
+  })
+
+  it('con la purga aplicada devuelve el recuento de fichas borradas', async () => {
+    reconcileOrphanEmployees.mockResolvedValue({
+      mode: 'aplicar',
+      deleted: 2,
+      deletedByClass: { negocioInexistente: 2, sinPuntero: 0 },
+      review: { atypical: 1, missingDate: 0 },
+    })
+
+    const response = await GET(request('Bearer secreto-de-prueba'))
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.data.orphanEmployees).toEqual({
+      mode: 'aplicar',
+      deleted: 2,
+      deletedByClass: { negocioInexistente: 2, sinPuntero: 0 },
+      review: { atypical: 1, missingDate: 0 },
+    })
+  })
+
   it('no intenta cerrar supresiones sin el secreto de Vercel Cron', async () => {
     const response = await GET(request())
 
     expect(response.status).toBe(401)
     expect(finishPendingDeletions).not.toHaveBeenCalled()
+    expect(reconcileOrphanEmployees).not.toHaveBeenCalled()
   })
 
   it('borra los registros que deja un negocio ya suprimido', async () => {

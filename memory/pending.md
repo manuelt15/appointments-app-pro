@@ -21,6 +21,7 @@
   puede saber qué pintó el cliente. Si se retoma: cookie de `proxy.ts` al servir `/login` y
   `/register` que el GET del ticket exija (acredita que la página se pidió, no que se vio;
   1–2 h), o aviso visible con registro de la aceptación (cambio de flujo o de esquema; medio día).
+- **Reconciliador de empleados huérfanos (003, simulación por defecto).** Tras desplegar, Manuel mira en los logs de Vercel del cron de retención la línea `[orphan-employees] simulacion:` (lo que borraría, por clase: negocio inexistente y sin puntero; y aparte, solo informado, «atípico, revisar a mano» y «sin fecha», que nunca se borran) o el recuento `orphanEmployees.wouldDelete` de la respuesta, y decide si pone `ORPHAN_EMPLOYEES_PURGE=aplicar` en Vercel para que el reconciliador borre de verdad. Antes de activarlo (gate ciso 17/12): revisar los candidatos y sus referencias de turnos, tener copia para recuperar y medir el coste del cron.
 
 - **Auditoría AUTH del 2026-12-10: no integrar todavía.** [Handover](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-auth.md). Repetir `npm test` con el árbol MCP instalado y el build Turbopack con fuentes accesibles. Decisión de Manuel pendiente para `t_fca44dca` (proveedor de correo o retirar el alta por contraseña, con política para cuentas existentes).
 

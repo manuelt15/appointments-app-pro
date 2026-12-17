@@ -2,7 +2,7 @@ import { ObjectId } from 'mongodb'
 import { NextRequest } from 'next/server'
 import { apiError, apiSuccess } from '@/lib/api/response'
 import { clientPromise, connectDB } from '@/lib/mongodb/client'
-import { finishPendingDeletions } from '@/lib/account/deletion'
+import { finishPendingDeletions, reconcileOrphanEmployees } from '@/lib/account/deletion'
 import { canonicalEmployeeId } from '@/lib/shifts/validation'
 import {
   anonymizedEmployeeFilter,
@@ -103,6 +103,7 @@ export async function GET(request: NextRequest) {
   // sin leer logs:
   //   db.users.find({ deletionStartedAt: { $exists: true } }, { businessId: 1, deletionStartedAt: 1 })
   const deletions = await finishPendingDeletions()
+  const orphanEmployees = await reconcileOrphanEmployees()
 
   return apiSuccess({
     cutoff: cutoff.toISOString(),
@@ -120,6 +121,7 @@ export async function GET(request: NextRequest) {
     },
     deletedShifts,
     deletedEmployees,
+    orphanEmployees,
     deletions: { completed: deletions.completed.length, pending: deletions.pending.length },
   })
 }
