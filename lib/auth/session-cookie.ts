@@ -68,8 +68,12 @@ export function listSessionCookies(cookieHeader: string): SessionCookie[] {
   }
 
   const out: SessionCookie[] = []
+  const push = (name: string, value: string) => {
+    // Una cookie vacía es lo que queda tras cualquier borrado: no es una sesión.
+    if (value !== '') out.push({ name, value })
+  }
   for (const [name, { whole, chunks }] of groups) {
-    for (const value of whole) out.push({ name, value })
+    for (const value of whole) push(name, value)
     if (chunks.size === 0) continue
     const indexes = [...chunks.keys()].sort((a, b) => a - b)
     const rounds = Math.max(...[...chunks.values()].map((occurrences) => occurrences.length))
@@ -80,7 +84,7 @@ export function listSessionCookies(cookieHeader: string): SessionCookie[] {
           return occurrences[Math.min(k, occurrences.length - 1)]
         })
         .join('')
-      out.push({ name, value })
+      push(name, value)
     }
   }
   return out
@@ -111,4 +115,39 @@ export function sessionCookieClearing(name: string) {
     sameSite: 'lax' as const,
     secure: name.startsWith('__Secure-') || name.startsWith('__Host-'),
   }
+}
+
+/**
+ * Cuando el callback `jwt` devuelve `null`, Auth.js añade su propio borrado de
+ * la cookie de sesión con `Max-Age=0` y sin `Expires`
+ * (`@auth/core/lib/actions/callback/index.js:86–88`, `lib/utils/cookie.js:195–202`).
+ * Next, al fundirlo con lo que escribió `cookies().set()`, da prioridad a la
+ * homónima de la respuesta de Auth.js y al parsearla `compact()` pierde el `0`
+ * (`next/dist/server/web/spec-extension/adapters/request-cookies.js:93–109`): la
+ * cabecera final queda `name=; Path=/; Secure; HttpOnly` sin caducidad y el
+ * navegador conserva una cookie vacía que vuelve a bloquear el siguiente intento.
+ * Aquí se reescribe cada `Set-Cookie` de una cookie de sesión VACÍA para que
+ * caduque de verdad. Una cookie de sesión con valor no se toca.
+ */
+const EMPTY_SESSION_COOKIE = /^((?:__Secure-|__Host-)?authjs\.session-token(?:\.\d+)?)=;/
+
+export function withExpiredSessionCookies(response: Response): Response {
+  const lines = response.headers.getSetCookie()
+  if (!lines.some((line) => EMPTY_SESSION_COOKIE.test(line))) return response
+  const headers = new Headers(response.headers)
+  headers.delete('set-cookie')
+  for (const line of lines) {
+    const match = EMPTY_SESSION_COOKIE.exec(line)
+    if (!match) {
+      headers.append('set-cookie', line)
+      continue
+    }
+    const name = match[1]
+    const secure = name.startsWith('__')
+    headers.append(
+      'set-cookie',
+      `${name}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=lax${secure ? '; Secure' : ''}`,
+    )
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
