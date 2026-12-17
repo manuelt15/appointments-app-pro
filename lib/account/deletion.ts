@@ -53,6 +53,15 @@ export type BusinessClaim =
   | { status: 'foreign'; ownerId: string }
 
 /**
+ * Un `users.businessId` ausente, `null` o `''` es «sin puntero»: el backfill
+ * histórico reconoce las tres formas igual y aquí se normalizan a `null` para
+ * que ruta, marca y recuperador decidan lo mismo.
+ */
+export function businessPointer(value: string | null | undefined): string | null {
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
+/**
  * Comprueba de quién es un negocio antes de borrar nada con su identificador.
  *
  * `users.businessId` es una copia denormalizada y puede estar mal o apuntar al
@@ -108,12 +117,18 @@ function lockFilter(businessId: string) {
  */
 export async function markDeletionStarted(userId: string, guard?: { businessId: string | null }): Promise<boolean> {
   const client = await clientPromise
+  const pointer = guard ? businessPointer(guard.businessId) : null
+  const filter: Record<string, unknown> = {
+    _id: accountId(userId),
+    deletionStartedAt: { $exists: false },
+  }
+  if (guard) {
+    // Ausente, `null` y `''` cuentan como sin puntero: el mismo valor que
+    // normaliza `businessPointer` se traduce al filtro que los abarca.
+    filter.businessId = pointer === null ? { $in: [null, ''] } : pointer
+  }
   const result = await client.db().collection<UserAccountState>('users').updateOne(
-    {
-      _id: accountId(userId),
-      deletionStartedAt: { $exists: false },
-      ...(guard ? { businessId: guard.businessId ?? { $exists: false } } : {}),
-    },
+    filter,
     { $set: { deletionStartedAt: new Date() } },
   )
   return result.matchedCount === 1
@@ -235,7 +250,7 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
     const business = await Business.findOne({ ownerId: userId })
       .select('_id')
       .lean<{ _id: ObjectId }>()
-    const businessId = business?._id.toString() ?? user.businessId ?? null
+    const businessId = business?._id.toString() ?? businessPointer(user.businessId)
 
     // Sin negocio por dueño ni `users.businessId` no hay nada que seguir: se
     // cierran accesos e identidad, sin depender del marcador de alta.
