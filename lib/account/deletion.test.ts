@@ -8,8 +8,10 @@ const mocks = vi.hoisted(() => ({
   accountsDeleteMany: vi.fn(),
   sessionsDeleteMany: vi.fn(),
   businessFindOne: vi.fn(),
+  businessExists: vi.fn(),
   businessDeleteOne: vi.fn(),
   employeeDeleteMany: vi.fn(),
+  employeeDistinct: vi.fn(),
   shiftDeleteMany: vi.fn(),
   apiKeyDeleteMany: vi.fn(),
   lockDeleteMany: vi.fn(),
@@ -28,25 +30,33 @@ vi.mock('@/lib/mongodb/client', () => ({
   }),
 }))
 vi.mock('@/lib/mongodb/models/Business', () => ({
-  Business: { findOne: mocks.businessFindOne, deleteOne: mocks.businessDeleteOne },
+  Business: { findOne: mocks.businessFindOne, exists: mocks.businessExists, deleteOne: mocks.businessDeleteOne },
 }))
-vi.mock('@/lib/mongodb/models/Employee', () => ({ Employee: { deleteMany: mocks.employeeDeleteMany } }))
+vi.mock('@/lib/mongodb/models/Employee', () => ({
+  Employee: { deleteMany: mocks.employeeDeleteMany, distinct: mocks.employeeDistinct },
+}))
 vi.mock('@/lib/mongodb/models/Shift', () => ({ Shift: { deleteMany: mocks.shiftDeleteMany } }))
 vi.mock('@/lib/mongodb/models/ApiKey', () => ({ ApiKey: { deleteMany: mocks.apiKeyDeleteMany } }))
 vi.mock('@/lib/mongodb/models/SchedulingLock', () => ({
   SchedulingLock: { deleteMany: mocks.lockDeleteMany },
 }))
 
-import { finishPendingDeletions, markDeletionStarted } from './deletion'
+import { finishPendingDeletions, markDeletionStarted, reconcileOrphanEmployees } from './deletion'
 
 const OWNER = new ObjectId().toHexString()
 const OTHER = new ObjectId().toHexString()
 const FOREIGN_BUSINESS = new ObjectId().toHexString()
+const ORPHAN_BUSINESS = new ObjectId().toHexString()
+const LIVE_BUSINESS = new ObjectId().toHexString()
+const NOW = new Date('2026-12-17T12:00:00.000Z')
+const CUTOFF = new Date('2026-12-17T11:45:00.000Z')
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.usersDeleteOne.mockResolvedValue({ deletedCount: 1 })
   mocks.usersUpdateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 })
+  mocks.businessExists.mockResolvedValue(null)
+  mocks.employeeDistinct.mockResolvedValue([])
   mocks.accountsDeleteMany.mockResolvedValue({ deletedCount: 1 })
   mocks.sessionsDeleteMany.mockResolvedValue({ deletedCount: 1 })
   for (const remove of [
@@ -122,5 +132,62 @@ describe('finishPendingDeletions', () => {
     expect(mocks.sessionsDeleteMany).not.toHaveBeenCalled()
     expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
     expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('reconcileOrphanEmployees', () => {
+  it('borra una ficha huérfana de más de 15 minutos y cuenta lo borrado', async () => {
+    mocks.employeeDistinct.mockResolvedValue([ORPHAN_BUSINESS])
+    mocks.businessExists.mockResolvedValue(null)
+    mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 2 })
+
+    const deleted = await reconcileOrphanEmployees(NOW)
+
+    expect(deleted).toBe(2)
+    expect(mocks.employeeDistinct).toHaveBeenCalledWith('businessId', {
+      createdAt: { $lt: CUTOFF },
+    })
+    expect(mocks.businessExists).toHaveBeenCalledWith({ _id: ORPHAN_BUSINESS })
+    expect(mocks.employeeDeleteMany).toHaveBeenCalledWith({
+      businessId: ORPHAN_BUSINESS,
+      createdAt: { $lt: CUTOFF },
+    })
+  })
+
+  it('no toca una ficha huérfana reciente: el corte de 15 minutos la deja fuera', async () => {
+    mocks.employeeDistinct.mockResolvedValue([])
+
+    const deleted = await reconcileOrphanEmployees(NOW)
+
+    expect(deleted).toBe(0)
+    expect(mocks.employeeDistinct).toHaveBeenCalledWith('businessId', {
+      createdAt: { $lt: CUTOFF },
+    })
+    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('no borra empleados de un negocio vivo', async () => {
+    mocks.employeeDistinct.mockResolvedValue([LIVE_BUSINESS])
+    mocks.businessExists.mockResolvedValue({ _id: new ObjectId(LIVE_BUSINESS) })
+
+    const deleted = await reconcileOrphanEmployees(NOW)
+
+    expect(deleted).toBe(0)
+    expect(mocks.businessExists).toHaveBeenCalledWith({ _id: LIVE_BUSINESS })
+    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('un businessId con formato no válido no rompe la pasada y se limpia como huérfano', async () => {
+    mocks.employeeDistinct.mockResolvedValue(['no-es-un-objectid'])
+    mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 1 })
+
+    const deleted = await reconcileOrphanEmployees(NOW)
+
+    expect(deleted).toBe(1)
+    expect(mocks.businessExists).not.toHaveBeenCalled()
+    expect(mocks.employeeDeleteMany).toHaveBeenCalledWith({
+      businessId: 'no-es-un-objectid',
+      createdAt: { $lt: CUTOFF },
+    })
   })
 })

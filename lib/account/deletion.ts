@@ -280,3 +280,32 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
 
   return { completed, pending }
 }
+
+const ORPHAN_EMPLOYEE_AGE_MS = 15 * 60 * 1000
+
+/**
+ * Reconciliador de fichas huérfanas: empleados cuyo `businessId` no corresponde
+ * a ningún `Business` existente y que ya tienen más de 15 minutos. El margen
+ * deja fuera un alta en curso que todavía no ha confirmado su negocio.
+ * Devuelve cuántas fichas se han borrado.
+ */
+export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - ORPHAN_EMPLOYEE_AGE_MS)
+  const stale = { createdAt: { $lt: cutoff } }
+  const businessIds = await Employee.distinct('businessId', stale)
+  let deleted = 0
+  for (const raw of businessIds) {
+    const businessId = typeof raw === 'string' ? businessPointer(raw) : null
+    if (businessId === null) {
+      // Ausente, null o cadena vacía no apuntan a ningún negocio.
+      const pointerFilter = raw == null ? { $in: [null, ''] } : raw
+      deleted += (await Employee.deleteMany({ ...stale, businessId: pointerFilter })).deletedCount
+      continue
+    }
+    // Un identificador con formato inválido no puede corresponder a ningún
+    // `Business`: se trata como huérfano sin lanzar el cast de Mongoose.
+    if (ObjectId.isValid(businessId) && (await Business.exists({ _id: businessId }))) continue
+    deleted += (await Employee.deleteMany({ ...stale, businessId })).deletedCount
+  }
+  return deleted
+}
