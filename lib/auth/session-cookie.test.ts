@@ -88,6 +88,68 @@ describe('listSessionCookies: las cookies de sesión de la cabecera cruda', () =
     expect(withExpiredSessionCookies(res)).toBe(res)
   })
 
+  it('caduca cada Set-Cookie de sesión vacío por separado y con sus atributos (Secure solo con prefijo)', () => {
+    const res = new Response(null, { status: 302, headers: { location: '/home' } })
+    res.headers.append('set-cookie', `${SECURE}=; Path=/; Secure; HttpOnly`)
+    res.headers.append('set-cookie', `${PLAIN}.0=; Path=/; Max-Age=0; HttpOnly`)
+    res.headers.append('set-cookie', '__Host-authjs.session-token=; Path=/; Secure; HttpOnly')
+    res.headers.append('set-cookie', `${SECURE}=valor; Path=/; Secure; HttpOnly`)
+    res.headers.append('set-cookie', 'otra=; Path=/')
+
+    expect(withExpiredSessionCookies(res).headers.getSetCookie()).toEqual([
+      `${SECURE}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=lax; Secure`,
+      `${PLAIN}.0=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=lax`,
+      `__Host-authjs.session-token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=lax; Secure`,
+      `${SECURE}=valor; Path=/; Secure; HttpOnly`,
+      'otra=; Path=/',
+    ])
+  })
+
+  it('conserva cuerpo, estado y cabeceras de la respuesta al reescribir', async () => {
+    const res = new Response('{"ok":false}', {
+      status: 401,
+      headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    })
+    res.headers.append('set-cookie', `${PLAIN}=; Path=/; HttpOnly`)
+
+    const fixed = withExpiredSessionCookies(res)
+
+    expect(fixed.status).toBe(401)
+    expect(fixed.headers.get('content-type')).toBe('application/json')
+    expect(fixed.headers.get('cache-control')).toBe('no-store')
+    expect(await fixed.text()).toBe('{"ok":false}')
+  })
+
+  it('una respuesta sin ningún Set-Cookie se devuelve tal cual', () => {
+    const res = new Response('ok', { status: 200 })
+
+    expect(withExpiredSessionCookies(res)).toBe(res)
+  })
+
+  it('una cookie de sesión con valor (segura o __Host-) no se toca', () => {
+    const res = new Response(null, { status: 302 })
+    const host = '__Host-authjs.session-token=valor; Path=/; Secure; HttpOnly'
+    res.headers.append('set-cookie', `${SECURE}=valor; Path=/; Secure; HttpOnly`)
+    res.headers.append('set-cookie', host)
+
+    expect(withExpiredSessionCookies(res).headers.getSetCookie()).toEqual([
+      `${SECURE}=valor; Path=/; Secure; HttpOnly`,
+      host,
+    ])
+  })
+
+  it('un fragmento vacío entre fragmentos llenos no quita la sesión de la lista', () => {
+    expect(listSessionCookies(`${PLAIN}.0=abc; ${PLAIN}.1=`)).toEqual([{ name: PLAIN, value: 'abc' }])
+    expect(listSessionCookies(`${SECURE}.0=; ${SECURE}.1=xyz`)).toEqual([{ name: SECURE, value: 'xyz' }])
+  })
+
+  it('nombre repetido vacío y lleno: la aparición vacía no cuenta y la llena sí', () => {
+    expect(listSessionCookies(`${PLAIN}=; ${PLAIN}=valor`)).toEqual([{ name: PLAIN, value: 'valor' }])
+    expect(listSessionCookies(`${PLAIN}=valor; ${PLAIN}=`)).toEqual([{ name: PLAIN, value: 'valor' }])
+    expect(listSessionCookies(`${PLAIN}=; ${PLAIN}=`)).toEqual([])
+    expect(listSessionCookies(`${PLAIN}.0=; ${PLAIN}.0=lleno`)).toEqual([{ name: PLAIN, value: 'lleno' }])
+  })
+
   it('no confunde cookies que no empiezan por el prefijo', () => {
     expect(listSessionCookies('xauthjs.session-token=1; my-authjs.session-token=2')).toEqual([])
     expect(hasSessionCookie('xauthjs.session-token=1; my-authjs.session-token=2')).toBe(false)
