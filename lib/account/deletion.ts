@@ -227,8 +227,9 @@ export type PendingDeletionRun = {
  * repetir el barrido sobre una a medias solo encuentra lo que falte.
  *
  * Sin `businessId`, no hay nada colgando que seguir: se eliminan los accesos y
- * la identidad. Lo mismo si falla un paso: la cuenta queda marcada y se declara
- * en `pending`.
+ * la identidad (decisión de Manuel del 17/12: nunca se borró un negocio dejando
+ * viva la cuenta del dueño). Lo mismo si falla un paso: la cuenta queda marcada
+ * y se declara en `pending`.
  */
 export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
   const db = (await clientPromise).db()
@@ -252,8 +253,9 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
       .lean<{ _id: ObjectId }>()
     const businessId = business?._id.toString() ?? businessPointer(user.businessId)
 
-    // Sin negocio por dueño ni `users.businessId` no hay nada que seguir: se
-    // cierran accesos e identidad, sin depender del marcador de alta.
+    // Decisión de Manuel (17/12): nunca se borró un negocio dejando viva la
+    // cuenta del dueño, así que una cuenta sin negocio por dueño ni puntero
+    // (ausente, null o '') se borra del todo: accesos e identidad.
     // El negocio resuelto por dueño es suyo por construcción. El que sale de
     // `users.businessId` es una copia: puede apuntar al negocio de otra cuenta
     // (o a una ficha que no es de nadie) y borrar sus datos sería destruir el

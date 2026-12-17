@@ -127,8 +127,9 @@ export async function DELETE(request: NextRequest) {
   if (!marked) return apiError('Account state changed; request deletion again', 409)
 
   if (!businessId) {
-    // Sin negocio por dueño y sin `users.businessId` no hay nada colgando que
-    // seguir: se cierran accesos e identidad, sin exigir el marcador de alta.
+    // Decisión de Manuel (17/12): nunca se borró un negocio dejando viva la
+    // cuenta del dueño, así que una cuenta sin negocio por dueño y sin puntero
+    // (ausente, null o '') se puede borrar del todo: accesos e identidad.
     return apiSuccess(await purgeAccountRecords({ userId, businessId: null }))
   }
 
