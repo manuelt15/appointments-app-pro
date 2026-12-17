@@ -7,9 +7,9 @@ import { consumePrivacyConsent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth
 import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists } from '@/lib/auth/session-user'
 import { revokeSessionOnSignOut } from '@/lib/auth/revoked-sessions'
 import { markFreshSignup, consumeFreshSignup } from '@/lib/auth/fresh-signups'
-import { readSessionToken } from '@/lib/auth/session-cookie'
+import { resolveSessionCookie, sessionCookieIsSecure } from '@/lib/auth/session-cookie'
 import { privacyOAuthAttempt } from '@/lib/legal/privacy-consent'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { authConfig } from './auth.config'
 
 const adapter = MongoDBAdapter(connectMongoClient)
@@ -34,25 +34,30 @@ async function readCurrentSession(): Promise<Session | null> {
 
 // El contexto de un retorno OAuth para el callback `jwt`. Auth.js no distingue un
 // vínculo de un login en los parámetros del callback (ver session-user.ts); lo
-// que sí lo marca es la cookie de la petición: si decodifica a un usuario que
-// existe, la librería trata el retorno como vínculo/continuación
-// (`@auth/core/lib/actions/callback/handle-login.js:34–40`).
-//   - `isLink`: la petición traía una cookie de un usuario existente.
-//   - `previous`: la sesión que `auth()` valida (viva, no revocada, no caducada)
-//     junto con el `sid` de la cookie, que la sesión pública no expone; solo si
-//     es la misma cookie que `auth()` validó. Sin ella, no hay continuidad.
+// que sí lo marca es la cookie de la petición. Se elige y valida con la MISMA
+// función que el logout (lib/auth/session-cookie.ts): nombre de cookie según la
+// regla de Auth.js, una decodificación, y el `sid` que se conserva es el de ESE
+// token validado (no el de otra lectura).
+//   - `isLink`: la cookie elegida decodifica a un usuario que existe.
+//   - `previous`: ese token, validado (forma, vida, no revocado, usuario existe).
 async function readOAuthContext(): Promise<{
   isLink: boolean
   previous?: { id: string; authAt?: number; sid?: string }
 }> {
-  const raw = await readSessionToken((await cookies()).toString())
-  const rawId = typeof raw?.id === 'string' ? raw.id : undefined
-  const isLink = rawId !== undefined && (await userStillExists(rawId))
-  const user = (await readCurrentSession())?.user
-  if (!raw || !user?.id || raw.id !== user.id || raw.authAt !== user.authAt || typeof raw.sid !== 'string') {
-    return { isLink }
+  const secure = sessionCookieIsSecure({
+    envUrl: process.env.AUTH_URL ?? process.env.NEXTAUTH_URL,
+    forwardedProto: (await headers()).get('x-forwarded-proto'),
+    // Fuera de un Request no hay URL: sin cabecera ni AUTH_URL, https en
+    // producción (Vercel siempre fija la cabecera) y http en desarrollo local.
+    fallbackProtocol: process.env.NODE_ENV === 'production' ? 'https:' : 'http:',
+  })
+  const resolved = await resolveSessionCookie((await cookies()).toString(), secure)
+  if (!resolved) return { isLink: false }
+  const { valid } = resolved
+  return {
+    isLink: resolved.isLink,
+    previous: valid ? { id: valid.userId, authAt: valid.authAt, sid: valid.sid } : undefined,
   }
-  return { isLink, previous: { id: user.id, authAt: user.authAt, sid: raw.sid } }
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
