@@ -287,8 +287,18 @@ const ORPHAN_EMPLOYEE_AGE_MS = 15 * 60 * 1000
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i
 
 export type OrphanEmployeeRun =
-  | { mode: 'simulacion'; wouldDelete: number }
-  | { mode: 'aplicar'; deleted: number }
+  | {
+      mode: 'simulacion'
+      wouldDelete: number
+      wouldDeleteByClass: { negocioInexistente: number; sinPuntero: number }
+      review: { atypical: number; missingDate: number }
+    }
+  | {
+      mode: 'aplicar'
+      deleted: number
+      deletedByClass: { negocioInexistente: number; sinPuntero: number }
+      review: { atypical: number; missingDate: number }
+    }
 
 type PointerClass =
   | { kind: 'none' }
@@ -320,34 +330,51 @@ function classifyBusinessPointer(value: unknown): PointerClass {
 }
 
 /**
- * Reconciliador de fichas huérfanas: empleados cuyo `businessId` no corresponde
- * a ningún `Business` existente y que ya tienen más de 15 minutos. El margen
- * deja fuera un alta en curso que todavía no ha confirmado su negocio.
+ * Reconciliador de fichas huérfanas: solo son candidatas las fichas con
+ * orfandad demostrada —puntero canónico a un negocio inexistente, o puntero
+ * ausente/`null`/`''`— y con más de 15 minutos de vida (el margen deja fuera un
+ * alta en curso que todavía no ha confirmado su negocio).
  *
- * Primero se calcula la lista de `_id` candidatos con el driver (sin cast de
- * Mongoose sobre `businessId`); la simulación cuenta esa misma lista y la
- * purga borra exactamente `deleteMany({ _id: { $in: lista } })`, nunca por
- * `businessId`. Por defecto solo simula y lo deja en el log; el borrado masivo
- * solo ocurre cuando `ORPHAN_EMPLOYEES_PURGE` vale exactamente `'aplicar'`,
- * porque las escrituras masivas en producción las autoriza Manuel.
+ * Los atípicos (arrays, objetos, números, cadenas no canónicas…) y las fichas
+ * sin `createdAt` o con una fecha inválida NO se borran nunca: solo se informan
+ * aparte para revisión manual. Primero se calcula la lista de `_id` candidatos
+ * con el driver (sin cast de Mongoose sobre `businessId`); la simulación cuenta
+ * esa misma lista y la purga borra exactamente
+ * `deleteMany({ _id: { $in: lista } })`, nunca por `businessId`. Por defecto
+ * solo simula y lo deja en el log; el borrado masivo solo ocurre cuando
+ * `ORPHAN_EMPLOYEES_PURGE` vale exactamente `'aplicar'`, porque las escrituras
+ * masivas en producción las autoriza Manuel.
  */
 export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<OrphanEmployeeRun> {
   const apply = process.env.ORPHAN_EMPLOYEES_PURGE === 'aplicar'
   const cutoff = new Date(now.getTime() - ORPHAN_EMPLOYEE_AGE_MS)
   const db = (await clientPromise).db()
-  const employees = db.collection<{ _id: ObjectId; businessId?: unknown; createdAt?: Date }>(
+  const employees = db.collection<{ _id: ObjectId; businessId?: unknown; createdAt?: unknown }>(
     'employees',
   )
-  const old = await employees
-    .find({ createdAt: { $lt: cutoff } }, { projection: { _id: 1, businessId: 1 } })
+  const all = await employees
+    .find({}, { projection: { _id: 1, businessId: 1, createdAt: 1 } })
     .toArray()
 
-  const pointers = old.map((doc) => classifyBusinessPointer(doc.businessId))
+  const stale: Array<{ _id: ObjectId; pointer: PointerClass }> = []
+  let missingDate = 0
+  for (const doc of all) {
+    const createdAt = doc.createdAt
+    if (!(createdAt instanceof Date) || Number.isNaN(createdAt.getTime())) {
+      missingDate += 1
+      continue
+    }
+    if (createdAt.getTime() >= cutoff.getTime()) continue
+    stale.push({ _id: doc._id, pointer: classifyBusinessPointer(doc.businessId) })
+  }
+
   const canonicalIds = Array.from(
     new Set(
-      pointers
-        .filter((pointer): pointer is { kind: 'canonical'; id: string } => pointer.kind === 'canonical')
-        .map((pointer) => pointer.id),
+      stale
+        .filter((item): item is { _id: ObjectId; pointer: { kind: 'canonical'; id: string } } =>
+          item.pointer.kind === 'canonical',
+        )
+        .map((item) => item.pointer.id),
     ),
   )
 
@@ -372,31 +399,41 @@ export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<
   let noPointer = 0
   let atypical = 0
 
-  old.forEach((doc, index) => {
-    const pointer = pointers[index]
+  for (const item of stale) {
+    const pointer = item.pointer
     if (pointer.kind === 'none') {
       noPointer += 1
-      candidateIds.push(doc._id)
-      return
+      candidateIds.push(item._id)
+      continue
     }
     if (pointer.kind === 'atypical') {
+      // Ser atípico no demuestra orfandad: se informa, nunca se borra.
       atypical += 1
-      candidateIds.push(doc._id)
-      return
+      continue
     }
-    if (live.has(pointer.id)) return
+    if (live.has(pointer.id)) continue
     missingBusiness += 1
-    candidateIds.push(doc._id)
-  })
+    candidateIds.push(item._id)
+  }
 
+  const classes = { negocioInexistente: missingBusiness, sinPuntero: noPointer }
+  const review = { atypical, missingDate }
   const total = candidateIds.length
   if (!apply) {
     console.info(
-      `[orphan-employees] simulacion: ${total} fichas huerfanas de mas de 15 minutos (negocio inexistente: ${missingBusiness}, sin puntero: ${noPointer}, atipico: ${atypical}); para borrarlas, ORPHAN_EMPLOYEES_PURGE=aplicar`,
+      `[orphan-employees] simulacion: ${total} fichas huerfanas de mas de 15 minutos (por borrar: negocio inexistente: ${missingBusiness}, sin puntero: ${noPointer}); revision manual: atipico, revisar a mano: ${atypical}, sin fecha: ${missingDate}; para borrarlas, ORPHAN_EMPLOYEES_PURGE=aplicar`,
     )
-    return { mode: 'simulacion', wouldDelete: total }
+    return { mode: 'simulacion', wouldDelete: total, wouldDeleteByClass: classes, review }
   }
-  if (total === 0) return { mode: 'aplicar', deleted: 0 }
+  if (total === 0) {
+    console.info(
+      `[orphan-employees] aplicar: 0 fichas huerfanas borradas; revision manual: atipico, revisar a mano: ${atypical}, sin fecha: ${missingDate}`,
+    )
+    return { mode: 'aplicar', deleted: 0, deletedByClass: classes, review }
+  }
   const result = await employees.deleteMany({ _id: { $in: candidateIds } })
-  return { mode: 'aplicar', deleted: result.deletedCount }
+  console.info(
+    `[orphan-employees] aplicar: ${result.deletedCount} fichas huerfanas borradas (negocio inexistente: ${missingBusiness}, sin puntero: ${noPointer}); revision manual: atipico, revisar a mano: ${atypical}, sin fecha: ${missingDate}`,
+  )
+  return { mode: 'aplicar', deleted: result.deletedCount, deletedByClass: classes, review }
 }
