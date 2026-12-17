@@ -232,6 +232,9 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
     shiftFindOne.mockReset()
     shiftFindOneAndUpdate.mockReset()
     shiftDeleteOne.mockReset()
+    recordsUpdateOne.mockClear()
+    recordsFindOne.mockReset()
+    recordsFindOne.mockResolvedValue(null)
     lockMocks.init.mockReset()
     lockMocks.findOneAndUpdate.mockReset()
     lockMocks.updateOne.mockReset()
@@ -413,6 +416,51 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
     expect(recordsUpdateOne).toHaveBeenCalledTimes(1)
     const [, record] = recordsUpdateOne.mock.calls[0] as unknown as [
       unknown,
+      { $setOnInsert: { employeeId: string; startTime: Date; endTime: Date } },
+    ]
+    expect(record.$setOnInsert.employeeId).toBe(LOWER_ID)
+    expect(record.$setOnInsert.startTime).toEqual(PAST.startTime)
+    expect(record.$setOnInsert.endTime).toEqual(PAST.endTime)
+  })
+
+  it('PUT de un turno cerrado que solo cambia el empleado congela la copia original', async () => {
+    const NEW_ID = '507f1f77bcf86cd799439012'
+    arm(PAST)
+    employeeFindOne.mockImplementationOnce(() => query({ _id: { toString: () => NEW_ID } }))
+    recordsUpdateOne.mockClear()
+
+    const response = await PUT(
+      putBody({ employeeId: NEW_ID, reason: 'se reasigna a otra persona' }),
+      context,
+    )
+
+    expect(response.status).toBe(200)
+    expect(recordsUpdateOne).toHaveBeenCalledTimes(1)
+    const [filter, record] = recordsUpdateOne.mock.calls[0] as unknown as [
+      { shiftId: string },
+      { $setOnInsert: { employeeId: string; startTime: Date; endTime: Date }; $set?: unknown },
+    ]
+    expect(filter).toEqual({ shiftId: LOWER_ID })
+    // La copia conserva a quien trabajo el turno y sus horas, y no se pisa si ya existe.
+    expect(record.$setOnInsert.employeeId).toBe(LOWER_ID)
+    expect(record.$setOnInsert.startTime).toEqual(PAST.startTime)
+    expect(record.$setOnInsert.endTime).toEqual(PAST.endTime)
+    expect(record).not.toHaveProperty('$set')
+  })
+
+  it('PUT de un turno cerrado que solo cambia el inicio congela la copia original', async () => {
+    arm(PAST)
+    recordsUpdateOne.mockClear()
+
+    const response = await PUT(
+      putBody({ startTime: '2026-01-10T10:00:00.000Z', reason: 'entro a las 10' }),
+      context,
+    )
+
+    expect(response.status).toBe(200)
+    expect(recordsUpdateOne).toHaveBeenCalledTimes(1)
+    const [, record] = recordsUpdateOne.mock.calls[0] as unknown as [
+      { shiftId: string },
       { $setOnInsert: { employeeId: string; startTime: Date; endTime: Date } },
     ]
     expect(record.$setOnInsert.employeeId).toBe(LOWER_ID)

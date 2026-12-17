@@ -73,14 +73,16 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
       const startTime = parsed.data.startTime ? new Date(parsed.data.startTime) : current.startTime
       const endTime = parsed.data.endTime ? new Date(parsed.data.endTime) : current.endTime
 
-      // Un turno ya terminado es registro de jornada: su hora de fin no se
-      // reescribe sin dejar rastro. La copia inmutable que conserva la retencion
-      // se tomo del cierre y no se toca (`$setOnInsert`), asi que el plazo de
-      // cuatro anos no se mueve; lo que se impide es corregir la salida a
-      // espaldas de todos. Con un motivo escrito, la correccion se acepta y
+      // Un turno ya terminado es registro de jornada: si se cambia el empleado,
+      // el inicio o el fin, la copia inmutable que conserva la retencion se
+      // congela antes con los valores originales y no se toca (`$setOnInsert`),
+      // asi que el plazo de cuatro anos no se mueve ni el turno cambia de manos
+      // a espaldas de todos. Con un motivo escrito, la correccion se acepta y
       // queda registrada en `corrections` con la version anterior.
       const changesClosedShift = current.endTime.getTime() <= Date.now() &&
-        endTime.getTime() !== current.endTime.getTime()
+        (endTime.getTime() !== current.endTime.getTime() ||
+          startTime.getTime() !== current.startTime.getTime() ||
+          employeeId !== canonicalEmployeeId(current.employeeId))
       if (changesClosedShift && !reason?.trim()) {
         return { kind: 'closed' as const }
       }
