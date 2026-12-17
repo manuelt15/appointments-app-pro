@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { PRIVACY_CONSENT_COOKIE, PRIVACY_CONSENT_MAX_AGE, PRIVACY_NOTICE_VERSION } from '@/lib/legal/privacy'
 import { PRIVACY_NOTICE_TICKET_COOKIE } from '@/lib/legal/privacy-consent'
-import { AUTH_LIMIT, resetRateLimits } from '@/lib/security/rate-limit'
+import { AUTH_LIMIT, AUTH_WINDOW_MS, consume, resetRateLimits } from '@/lib/security/rate-limit'
 import { GET as getTicket, POST } from './route'
 
 // El GET no lee la peticion (no hay limite). Los tests se la pasan igualmente,
@@ -144,5 +144,25 @@ describe('/api/privacy-consent: limite por IP', () => {
     for (let i = 0; i < AUTH_LIMIT; i++) await POST(accept())
     expect((await POST(accept())).status).toBe(429)
     expect(GET(opening('7.7.7.7')).status).toBe(200)
+  })
+
+  it('el cubo del POST de consentimiento es propio: agotar el de signin y el del GET no bloquea el POST', async () => {
+    const { ticket } = await GET(opening()).json()
+    for (let i = 0; i < AUTH_LIMIT; i++) {
+      consume('auth-signin:7.7.7.7', AUTH_LIMIT, AUTH_WINDOW_MS)
+      consume('consent-get:7.7.7.7', AUTH_LIMIT, AUTH_WINDOW_MS)
+    }
+    const response = await POST(new NextRequest('https://example.test/api/privacy-consent', {
+      method: 'POST',
+      headers: {
+        origin: 'https://example.test',
+        'content-type': 'application/json',
+        'x-real-ip': '7.7.7.7',
+        cookie: `${PRIVACY_NOTICE_TICKET_COOKIE}=${ticket}`,
+      },
+      body: JSON.stringify({ accepted: true, provider: 'google', version: PRIVACY_NOTICE_VERSION, ticket }),
+    }))
+
+    expect(response.status).toBe(200)
   })
 })
