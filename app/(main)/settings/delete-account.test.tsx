@@ -136,7 +136,7 @@ describe('cuerpo del diálogo de borrado', () => {
 
     expect(source).toContain("returnTo = '/settings'")
     expect(source).toContain('callbackUrl: `/login?callbackUrl=${returnTo}`')
-    expect(source).toContain("signOut(")
+    expect(source).toContain('signOutConfirmed({ callbackUrl: `/login?callbackUrl=${returnTo}` })')
   })
 })
 
