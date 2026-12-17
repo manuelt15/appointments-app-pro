@@ -128,12 +128,9 @@ export async function DELETE(request: NextRequest) {
   if (!marked) return apiError('Account state changed; request deletion again', 409)
 
   if (!businessId) {
-    if (businessId === null && account?.onboardingWithoutBusiness === true) {
-      return apiSuccess(await purgeAccountRecords({ userId, businessId: null }))
-    }
-    // Sin puntero ni prueba positiva de que nunca tuvo negocio, el caso es
-    // ambiguo. Se corta el acceso, pero no se informa una supresión completa.
-    return apiError('Account deletion is pending review', 409, { reason: 'deletion-pending' })
+    // Sin negocio por dueño y sin `users.businessId` no hay nada colgando que
+    // seguir: se cierran accesos e identidad, sin exigir el marcador de alta.
+    return apiSuccess(await purgeAccountRecords({ userId, businessId: null }))
   }
 
   // En este camino el identificador sale de `users.businessId`, una copia que

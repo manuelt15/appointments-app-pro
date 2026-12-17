@@ -416,10 +416,10 @@ suite('app/api/account contra Mongo', () => {
     expect(messages).toContain('db.users.find({ deletionStartedAt: { $exists: true } }')
   })
 
-  it('sin businessId no responde 200: la cuenta queda marcada y la supresión, pendiente de revisión', async () => {
-    // Cuenta anterior a `users.businessId`, con el negocio ya fuera: no hay
-    // identificador que seguir, así que sus datos no se pueden alcanzar. Un 200
-    // con ceros aquí mentiría a quien ejerce el derecho de supresión.
+  it('sin negocio ni businessId termina la supresión: borra accesos e identidad', async () => {
+    // Cuenta anterior a `users.businessId`, con el negocio ya fuera y sin
+    // puntero que seguir: no hay nada colgando que alcanzar y se cierran
+    // accesos e identidad, sin exigir el marcador de alta.
     const { mine } = await seed()
     await signIn(OWNER_ID)
     await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
@@ -430,18 +430,17 @@ suite('app/api/account contra Mongo', () => {
 
     const response = await removeAccount(deleteRequest(''))
 
-    expect(response.status).toBe(409)
-    expect(await response.json()).toMatchObject({
-      success: false,
-      details: { reason: 'deletion-pending' },
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 0, shifts: 0, apiKeys: 0 },
     })
 
-    // Queda marcada: el acceso ya está cortado y la limpieza podrá revisarlo.
-    const row = await db.collection<{ deletionStartedAt?: Date }>('users').findOne({
-      _id: new ObjectId(OWNER_ID),
-    })
-    expect(row?.deletionStartedAt).toBeInstanceOf(Date)
-    // Y los datos siguen ahí: no se ha dado nada por borrado.
+    // La identidad y las vías de acceso se han ido: no queda correo ni sesión.
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+    // Los hijos huérfanos sin puntero no se pueden alcanzar; no se tocan.
     expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(2)
     expect(await Shift.countDocuments({ businessId: mine._id.toString() })).toBe(3)
   })
@@ -720,10 +719,10 @@ suite('app/api/account contra Mongo', () => {
       expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
     })
 
-    it('una cuenta antigua sin businessId no se da por suprimida: sigue marcada y se dice', async () => {
+    it('una cuenta antigua sin businessId ni negocio termina y borra su identidad', async () => {
       // Cuenta anterior a `users.businessId` y con el negocio ya borrado: no hay
-      // identificador que seguir y sus datos no se pueden alcanzar. Se deja
-      // marcada (sin acceso) y se declara pendiente, nunca como terminada.
+      // identificador que seguir, así que se cierran accesos e identidad sin
+      // dejarla marcada para siempre.
       const { mine } = await seed()
       await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
       await db.collection('users').updateOne(
@@ -733,10 +732,12 @@ suite('app/api/account contra Mongo', () => {
 
       const run = await finishPendingDeletions()
 
-      expect(run.completed).toEqual([])
-      expect(run.pending).toEqual([OWNER_ID])
-      expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(1)
-      // Los datos siguen ahí: nadie los ha dado por borrados.
+      expect(run.completed).toEqual([OWNER_ID])
+      expect(run.pending).toEqual([])
+      expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+      expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+      expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+      // Los hijos huérfanos sin puntero no se pueden alcanzar.
       expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(2)
     })
 

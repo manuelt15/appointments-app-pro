@@ -237,28 +237,27 @@ describe('DELETE /api/account', () => {
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
   })
 
-  it('sin businessId no da la cuenta por borrada: la deja marcada y responde pendiente', async () => {
-    // Cuenta antigua sin `users.businessId` y sin negocio que seguir: sus datos
-    // pueden seguir ahí y no hay forma de alcanzarlos. Es preferible un «no he
-    // podido terminar» a un 200 con ceros sobre datos personales.
+  it('sin negocio ni businessId termina la supresión: borra accesos e identidad y contesta ceros', async () => {
+    // Cuenta sin negocio por dueño y sin `users.businessId`, sin depender del
+    // marcador de alta: no hay fila de negocio que borrar y lo único que queda
+    // es cerrar accesos e identidad.
     findOneReturns(null)
     mocks.usersFindOne.mockResolvedValue(null)
 
     const response = await DELETE(deleteRequest({}))
 
-    expect(response.status).toBe(409)
-    expect(await response.json()).toMatchObject({
-      success: false,
-      details: { reason: 'deletion-pending' },
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 0, shifts: 0, apiKeys: 0 },
     })
-    // La marca sí se escribe: el acceso queda cortado igual.
     expect(mocks.usersUpdateOne).toHaveBeenCalled()
-    // Y no se borra nada ni se contestan ceros.
-    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
-    expect(mocks.accountsDeleteMany).not.toHaveBeenCalled()
-    expect(mocks.sessionsDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId: new ObjectId(OWNER) })
+    expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId: new ObjectId(OWNER) })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
     expect(mocks.shiftDeleteMany).not.toHaveBeenCalled()
     expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
   })
 
   it('termina la supresión de un alta que nunca llegó a crear un negocio', async () => {
@@ -273,22 +272,26 @@ describe('DELETE /api/account', () => {
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
   })
 
-  it('con el negocio borrado a mano y sin businessId anotado no termina: queda pendiente', async () => {
+  it('con el negocio borrado a mano y sin businessId anotado termina la supresión', async () => {
     // El negocio se borró a mano, o un intento anterior se quedó a medias entre
-    // el negocio y la cuenta, y la cuenta no guarda su identificador. Sin él no
-    // hay a qué agarrarse: la cuenta se cierra (marca) pero no se da por
-    // suprimida.
+    // el negocio y la cuenta, y la cuenta no guarda su identificador. Sin
+    // negocio que seguir, se cierran accesos e identidad sin exigir el marcador.
     findOneReturns(null)
 
     const response = await DELETE(deleteRequest({}))
 
-    expect(response.status).toBe(409)
-    expect(await response.json()).toMatchObject({ details: { reason: 'deletion-pending' } })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 0, shifts: 0, apiKeys: 0 },
+    })
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
     expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
     expect(mocks.shiftDeleteMany).not.toHaveBeenCalled()
     expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
-    expect(mocks.usersDeleteOne).not.toHaveBeenCalled()
+    expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId: new ObjectId(OWNER) })
+    expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId: new ObjectId(OWNER) })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
   })
 
   it('sin negocio usa el businessId de la cuenta y borra lo que cuelga de él', async () => {
@@ -300,7 +303,7 @@ describe('DELETE /api/account', () => {
     // Primer barrido: dos claves. El segundo, al final, ya no encuentra ninguna.
     mocks.apiKeyDeleteMany.mockResolvedValueOnce({ deletedCount: 2 }).mockResolvedValue({ deletedCount: 0 })
     mocks.shiftDeleteMany.mockResolvedValue({ deletedCount: 9 })
-    mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 3 })
+    mocks.employeeDeleteMany.mockResolvedValueOnce({ deletedCount: 3 }).mockResolvedValue({ deletedCount: 0 })
 
     const response = await DELETE(deleteRequest({}))
 
@@ -360,10 +363,10 @@ describe('DELETE /api/account', () => {
     expect(messages).toContain(OTHER_BUSINESS_ID)
   })
 
-  it('dos llamadas seguidas no revientan: la segunda no vuelve a borrar ni contesta ceros', async () => {
+  it('dos llamadas seguidas no revientan: la segunda termina limpia y contesta ceros', async () => {
     // Doble clic: la primera borra el negocio y la cuenta; la segunda encuentra
-    // una cuenta sin negocio ni `businessId` anotado y no puede saber si queda
-    // algo colgando. No se inventa un 200: se declara pendiente.
+    // una cuenta sin negocio ni `businessId` anotado y cierra accesos e
+    // identidad, idempotente, con ceros.
     mocks.businessFindOne
       .mockReturnValueOnce({ lean: async () => storedBusiness() })
       .mockReturnValue({ lean: async () => null })
@@ -376,10 +379,10 @@ describe('DELETE /api/account', () => {
 
     expect(first.status).toBe(200)
     expect(await first.json()).toEqual({ success: true, data: { employees: 4, shifts: 27, apiKeys: 2 } })
-    expect(second.status).toBe(409)
-    expect(await second.json()).toMatchObject({ details: { reason: 'deletion-pending' } })
-    expect(mocks.usersDeleteOne).toHaveBeenCalledTimes(1)
-    expect(mocks.accountsDeleteMany).toHaveBeenCalledTimes(1)
+    expect(second.status).toBe(200)
+    expect(await second.json()).toEqual({ success: true, data: { employees: 0, shifts: 0, apiKeys: 0 } })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledTimes(2)
+    expect(mocks.accountsDeleteMany).toHaveBeenCalledTimes(2)
   })
 
   it('barre otra vez al final: la clave que se cuela tras el primer barrido también cae', async () => {
@@ -412,7 +415,7 @@ describe('DELETE /api/account', () => {
   })
 
   it('borra solo lo del negocio del dueño, en orden, y devuelve los conteos', async () => {
-    mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 4 })
+    mocks.employeeDeleteMany.mockResolvedValueOnce({ deletedCount: 4 }).mockResolvedValue({ deletedCount: 0 })
     mocks.shiftDeleteMany.mockResolvedValue({ deletedCount: 27 })
     // Primer barrido: dos claves. El segundo, al final, ya no encuentra ninguna.
     mocks.apiKeyDeleteMany.mockResolvedValueOnce({ deletedCount: 2 }).mockResolvedValue({ deletedCount: 0 })
