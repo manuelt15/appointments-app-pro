@@ -52,6 +52,20 @@ export async function cleanCorrectionHealthFields(db, { apply = false, log = con
   return { total, affected, updated: result.modifiedCount, left }
 }
 
+/**
+ * Ejecuta la limpieza y devuelve el código de salida de la CLI. Con `--aplicar`,
+ * si quedan turnos con notas o tipo después de escribir, el proceso debe salir
+ * con error: un remanente no puede pasar por una migración correcta.
+ */
+export async function runCleanup({ db, apply = false, log = console.log, error = console.error }) {
+  const result = await cleanCorrectionHealthFields(db, { apply, log })
+  if (apply && result.left > 0) {
+    error(`ERROR: quedan ${result.left} turnos con notas o tipo en correcciones tras --aplicar.`)
+    return 1
+  }
+  return 0
+}
+
 async function main() {
   const uri = process.env.MONGODB_URI
   const apply = process.argv.includes('--aplicar')
@@ -62,7 +76,10 @@ async function main() {
     process.exit(1)
   }
 
-  const client = new MongoClient(uri, { autoIndex: false, autoCreate: false })
+  // El driver nativo no crea índices ni colecciones por conectar; las opciones
+  // de Mongoose (`autoIndex`, `autoCreate`) no existen aquí y lanzan
+  // MongoParseError antes de conectar.
+  const client = new MongoClient(uri)
   await client.connect()
   try {
     const db = client.db(process.env.MONGODB_DB || undefined)
@@ -71,10 +88,10 @@ async function main() {
     if (db.databaseName === 'test') {
       console.error('La cadena no lleva nombre de base y el driver cae en "test".')
       console.error('Anade la base al final de MONGODB_URI o pasa MONGODB_DB=nombre-de-la-base.')
-      await client.close()
-      process.exit(1)
+      process.exitCode = 1
+      return
     }
-    await cleanCorrectionHealthFields(db, { apply })
+    process.exitCode = await runCleanup({ db, apply })
   } finally {
     await client.close()
   }

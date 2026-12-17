@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanCorrectionHealthFields } from './clean-correction-health-fields.mjs'
+import { cleanCorrectionHealthFields, runCleanup } from './clean-correction-health-fields.mjs'
 
 /** Doble de la colección `shifts` que aplica el mismo filtro y los `$unset` del script. */
 function fakeDb(rows) {
@@ -159,5 +159,37 @@ describe('scripts/clean-correction-health-fields', () => {
 
     expect(second).toMatchObject({ affected: 0, updated: 0, left: 0 })
     expect(db.shifts.updateManyCalls).toBe(1)
+  })
+
+  it('con --aplicar devuelve código de error si quedan filas tras escribir', async () => {
+    const db = fakeDb(sampleRows())
+    // La escritura no quita nada: quedan las 3 filas afectadas.
+    db.shifts.updateMany = async () => ({ modifiedCount: 0 })
+    const errors = []
+
+    const code = await runCleanup({
+      db,
+      apply: true,
+      log: () => {},
+      error: (line) => errors.push(line),
+    })
+
+    expect(code).toBe(1)
+    expect(errors.join('\n')).toContain('quedan 3 turnos')
+  })
+
+  it('en simulación no falla aunque queden filas, y con --aplicar limpio devuelve 0', async () => {
+    const simulated = await runCleanup({ db: fakeDb(sampleRows()), apply: false, log: () => {} })
+    const applied = await runCleanup({
+      db: fakeDb(sampleRows()),
+      apply: true,
+      log: () => {},
+      error: () => {
+        throw new Error('no debería escribir error')
+      },
+    })
+
+    expect(simulated).toBe(0)
+    expect(applied).toBe(0)
   })
 })
