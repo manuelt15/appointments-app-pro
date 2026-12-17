@@ -1,6 +1,6 @@
 # Pendientes — Shift App
 
-- **Reconciliador de empleados huérfanos (003, simulación por defecto).** Tras desplegar, Manuel mira en los logs de Vercel del cron de retención la línea `[orphan-employees] simulacion: N fichas huerfanas de mas de 15 minutos; para borrarlas, ORPHAN_EMPLOYEES_PURGE=aplicar` (o el recuento `orphanEmployees.wouldDelete` de la respuesta) y decide si pone `ORPHAN_EMPLOYEES_PURGE=aplicar` en Vercel para que el reconciliador borre de verdad.
+- **Reconciliador de empleados huérfanos (003, simulación por defecto).** Tras desplegar, Manuel mira en los logs de Vercel del cron de retención la línea `[orphan-employees] simulacion:` (con el total y el desglose por clase: negocio inexistente, sin puntero, atípico; y la indicación de `ORPHAN_EMPLOYEES_PURGE=aplicar`) o el recuento `orphanEmployees.wouldDelete` de la respuesta, y decide si pone `ORPHAN_EMPLOYEES_PURGE=aplicar` en Vercel para que el reconciliador borre de verdad.
 
 - **Auditoría AUTH del 2026-12-10: no integrar todavía.** [Handover](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-auth.md). Repetir `npm test` con el árbol MCP instalado y el build Turbopack con fuentes accesibles. Decisión de Manuel pendiente para `t_fca44dca` (proveedor de correo o retirar el alta por contraseña, con política para cuentas existentes).
 

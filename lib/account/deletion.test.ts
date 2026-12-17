@@ -7,12 +7,12 @@ const mocks = vi.hoisted(() => ({
   usersUpdateOne: vi.fn(),
   accountsDeleteMany: vi.fn(),
   sessionsDeleteMany: vi.fn(),
+  employeesFind: vi.fn(),
+  employeesDeleteMany: vi.fn(),
+  businessesFind: vi.fn(),
   businessFindOne: vi.fn(),
-  businessExists: vi.fn(),
   businessDeleteOne: vi.fn(),
   employeeDeleteMany: vi.fn(),
-  employeeDistinct: vi.fn(),
-  employeeCountDocuments: vi.fn(),
   shiftDeleteMany: vi.fn(),
   apiKeyDeleteMany: vi.fn(),
   lockDeleteMany: vi.fn(),
@@ -25,20 +25,18 @@ vi.mock('@/lib/mongodb/client', () => ({
         if (name === 'users') return { find: mocks.usersFind, deleteOne: mocks.usersDeleteOne, updateOne: mocks.usersUpdateOne }
         if (name === 'accounts') return { deleteMany: mocks.accountsDeleteMany }
         if (name === 'sessions') return { deleteMany: mocks.sessionsDeleteMany }
+        if (name === 'employees') return { find: mocks.employeesFind, deleteMany: mocks.employeesDeleteMany }
+        if (name === 'businesses') return { find: mocks.businessesFind }
         throw new Error(`Colección inesperada: ${name}`)
       },
     }),
   }),
 }))
 vi.mock('@/lib/mongodb/models/Business', () => ({
-  Business: { findOne: mocks.businessFindOne, exists: mocks.businessExists, deleteOne: mocks.businessDeleteOne },
+  Business: { findOne: mocks.businessFindOne, deleteOne: mocks.businessDeleteOne },
 }))
 vi.mock('@/lib/mongodb/models/Employee', () => ({
-  Employee: {
-    deleteMany: mocks.employeeDeleteMany,
-    distinct: mocks.employeeDistinct,
-    countDocuments: mocks.employeeCountDocuments,
-  },
+  Employee: { deleteMany: mocks.employeeDeleteMany },
 }))
 vi.mock('@/lib/mongodb/models/Shift', () => ({ Shift: { deleteMany: mocks.shiftDeleteMany } }))
 vi.mock('@/lib/mongodb/models/ApiKey', () => ({ ApiKey: { deleteMany: mocks.apiKeyDeleteMany } }))
@@ -62,9 +60,9 @@ beforeEach(() => {
   delete process.env.ORPHAN_EMPLOYEES_PURGE
   mocks.usersDeleteOne.mockResolvedValue({ deletedCount: 1 })
   mocks.usersUpdateOne.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 })
-  mocks.businessExists.mockResolvedValue(null)
-  mocks.employeeDistinct.mockResolvedValue([])
-  mocks.employeeCountDocuments.mockResolvedValue(0)
+  mocks.employeesFind.mockReturnValue({ toArray: async () => [] })
+  mocks.employeesDeleteMany.mockResolvedValue({ deletedCount: 0 })
+  mocks.businessesFind.mockReturnValue({ toArray: async () => [] })
   mocks.accountsDeleteMany.mockResolvedValue({ deletedCount: 1 })
   mocks.sessionsDeleteMany.mockResolvedValue({ deletedCount: 1 })
   for (const remove of [
@@ -144,10 +142,36 @@ describe('finishPendingDeletions', () => {
 })
 
 describe('reconcileOrphanEmployees', () => {
-  it('sin ORPHAN_EMPLOYEES_PURGE solo cuenta lo que borraría, no borra y lo registra en el log', async () => {
-    mocks.employeeDistinct.mockResolvedValue([ORPHAN_BUSINESS])
-    mocks.businessExists.mockResolvedValue(null)
-    mocks.employeeCountDocuments.mockResolvedValue(2)
+  const OLD = new Date('2026-12-17T10:00:00.000Z')
+
+  function oldDoc(fields: Record<string, unknown>) {
+    return { createdAt: OLD, ...fields }
+  }
+
+  function employeesReturn(rows: Array<Record<string, unknown>>) {
+    mocks.employeesFind.mockReturnValue({ toArray: async () => rows })
+  }
+
+  function businessesReturn(rows: Array<Record<string, unknown>>) {
+    mocks.businessesFind.mockReturnValue({ toArray: async () => rows })
+  }
+
+  it('sin ORPHAN_EMPLOYEES_PURGE simula por clase con la misma lista de _id y sin borrar', async () => {
+    const ids = [
+      new ObjectId(),
+      new ObjectId(),
+      new ObjectId(),
+      new ObjectId(),
+      new ObjectId(),
+    ]
+    employeesReturn([
+      oldDoc({ _id: ids[0], businessId: ORPHAN_BUSINESS }),
+      oldDoc({ _id: ids[1] }),
+      oldDoc({ _id: ids[2], businessId: null }),
+      oldDoc({ _id: ids[3], businessId: '' }),
+      oldDoc({ _id: ids[4], businessId: 'no-es-un-objectid' }),
+    ])
+    businessesReturn([])
     const info = vi.spyOn(console, 'info').mockImplementation(() => {})
 
     let run: Awaited<ReturnType<typeof reconcileOrphanEmployees>>
@@ -159,93 +183,88 @@ describe('reconcileOrphanEmployees', () => {
       info.mockRestore()
     }
 
-    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 2 })
-    expect(mocks.employeeDistinct).toHaveBeenCalledWith('businessId', {
-      createdAt: { $lt: CUTOFF },
-    })
-    expect(mocks.businessExists).toHaveBeenCalledWith({ _id: ORPHAN_BUSINESS })
-    expect(mocks.employeeCountDocuments).toHaveBeenCalledWith({
-      businessId: ORPHAN_BUSINESS,
-      createdAt: { $lt: CUTOFF },
-    })
-    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
-    expect(logged).toContain('[orphan-employees] simulacion: 2 fichas huerfanas de mas de 15 minutos')
+    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 5 })
+    expect(mocks.employeesFind).toHaveBeenCalledWith(
+      { createdAt: { $lt: CUTOFF } },
+      expect.anything(),
+    )
+    expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
+    expect(logged).toContain('[orphan-employees] simulacion: 5 fichas huerfanas de mas de 15 minutos')
+    expect(logged).toContain('negocio inexistente: 1')
+    expect(logged).toContain('sin puntero: 3')
+    expect(logged).toContain('atipico: 1')
     expect(logged).toContain('ORPHAN_EMPLOYEES_PURGE=aplicar')
   })
 
-  it("con ORPHAN_EMPLOYEES_PURGE='aplicar' borra como ahora y devuelve el recuento borrado", async () => {
+  it("con ORPHAN_EMPLOYEES_PURGE='aplicar' borra exactamente los _id candidatos", async () => {
     vi.stubEnv('ORPHAN_EMPLOYEES_PURGE', 'aplicar')
-    mocks.employeeDistinct.mockResolvedValue([ORPHAN_BUSINESS])
-    mocks.businessExists.mockResolvedValue(null)
-    mocks.employeeDeleteMany.mockResolvedValue({ deletedCount: 2 })
+    const orphanId = new ObjectId()
+    const liveId = new ObjectId()
+    employeesReturn([
+      oldDoc({ _id: orphanId, businessId: ORPHAN_BUSINESS }),
+      oldDoc({ _id: liveId, businessId: LIVE_BUSINESS }),
+    ])
+    businessesReturn([{ _id: new ObjectId(LIVE_BUSINESS) }])
+    mocks.employeesDeleteMany.mockResolvedValue({ deletedCount: 1 })
 
     const run = await reconcileOrphanEmployees(NOW)
 
-    expect(run).toEqual({ mode: 'aplicar', deleted: 2 })
-    expect(mocks.employeeDistinct).toHaveBeenCalledWith('businessId', {
-      createdAt: { $lt: CUTOFF },
-    })
-    expect(mocks.businessExists).toHaveBeenCalledWith({ _id: ORPHAN_BUSINESS })
-    expect(mocks.employeeDeleteMany).toHaveBeenCalledWith({
-      businessId: ORPHAN_BUSINESS,
-      createdAt: { $lt: CUTOFF },
-    })
-    expect(mocks.employeeCountDocuments).not.toHaveBeenCalled()
+    expect(run).toEqual({ mode: 'aplicar', deleted: 1 })
+    expect(mocks.employeesDeleteMany).toHaveBeenCalledWith({ _id: { $in: [orphanId] } })
   })
 
   it.each(['true', '1'])("con ORPHAN_EMPLOYEES_PURGE=%s no borra: solo simula", async (value) => {
     vi.stubEnv('ORPHAN_EMPLOYEES_PURGE', value)
-    mocks.employeeDistinct.mockResolvedValue([ORPHAN_BUSINESS])
-    mocks.businessExists.mockResolvedValue(null)
-    mocks.employeeCountDocuments.mockResolvedValue(2)
-
-    const run = await reconcileOrphanEmployees(NOW)
-
-    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 2 })
-    expect(mocks.employeeCountDocuments).toHaveBeenCalledWith({
-      businessId: ORPHAN_BUSINESS,
-      createdAt: { $lt: CUTOFF },
-    })
-    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
-  })
-
-  it('no toca una ficha huérfana reciente: el corte de 15 minutos la deja fuera', async () => {
-    mocks.employeeDistinct.mockResolvedValue([])
-
-    const run = await reconcileOrphanEmployees(NOW)
-
-    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 0 })
-    expect(mocks.employeeDistinct).toHaveBeenCalledWith('businessId', {
-      createdAt: { $lt: CUTOFF },
-    })
-    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
-    expect(mocks.employeeCountDocuments).not.toHaveBeenCalled()
-  })
-
-  it('no borra empleados de un negocio vivo', async () => {
-    mocks.employeeDistinct.mockResolvedValue([LIVE_BUSINESS])
-    mocks.businessExists.mockResolvedValue({ _id: new ObjectId(LIVE_BUSINESS) })
-
-    const run = await reconcileOrphanEmployees(NOW)
-
-    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 0 })
-    expect(mocks.businessExists).toHaveBeenCalledWith({ _id: LIVE_BUSINESS })
-    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
-    expect(mocks.employeeCountDocuments).not.toHaveBeenCalled()
-  })
-
-  it('un businessId con formato no válido no rompe la pasada y se cuenta como huérfano', async () => {
-    mocks.employeeDistinct.mockResolvedValue(['no-es-un-objectid'])
-    mocks.employeeCountDocuments.mockResolvedValue(1)
+    const id = new ObjectId()
+    employeesReturn([oldDoc({ _id: id, businessId: ORPHAN_BUSINESS })])
+    businessesReturn([])
 
     const run = await reconcileOrphanEmployees(NOW)
 
     expect(run).toEqual({ mode: 'simulacion', wouldDelete: 1 })
-    expect(mocks.businessExists).not.toHaveBeenCalled()
-    expect(mocks.employeeCountDocuments).toHaveBeenCalledWith({
-      businessId: 'no-es-un-objectid',
-      createdAt: { $lt: CUTOFF },
-    })
-    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('un negocio vivo conserva sus fichas con el puntero como ObjectId, cadena o mayúsculas', async () => {
+    const live = new ObjectId(LIVE_BUSINESS)
+    employeesReturn([
+      oldDoc({ _id: new ObjectId(), businessId: live }),
+      oldDoc({ _id: new ObjectId(), businessId: LIVE_BUSINESS }),
+      oldDoc({ _id: new ObjectId(), businessId: LIVE_BUSINESS.toUpperCase() }),
+    ])
+    businessesReturn([{ _id: live }])
+
+    const run = await reconcileOrphanEmployees(NOW)
+
+    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 0 })
+    expect(mocks.businessesFind).toHaveBeenCalledWith(
+      { _id: { $in: expect.arrayContaining([live, LIVE_BUSINESS]) } },
+      expect.anything(),
+    )
+    expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('no toca fichas recientes: la consulta usa el corte de 15 minutos', async () => {
+    employeesReturn([])
+
+    const run = await reconcileOrphanEmployees(NOW)
+
+    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 0 })
+    expect(mocks.employeesFind).toHaveBeenCalledWith(
+      { createdAt: { $lt: CUTOFF } },
+      expect.anything(),
+    )
+    expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('un businessId de otro tipo BSON no rompe y cuenta como atípico', async () => {
+    const id = new ObjectId()
+    employeesReturn([oldDoc({ _id: id, businessId: 42 })])
+
+    const run = await reconcileOrphanEmployees(NOW)
+
+    expect(run).toEqual({ mode: 'simulacion', wouldDelete: 1 })
+    expect(mocks.businessesFind).not.toHaveBeenCalled()
+    expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
   })
 })
