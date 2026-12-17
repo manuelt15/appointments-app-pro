@@ -31,7 +31,8 @@ export type DeletionCounts = {
 
 /**
  * La consulta con la que revisar a mano las cuentas que la limpieza no puede
- * cerrar (sin `businessId`, o con un negocio que no consta como del dueño).
+ * cerrar porque su `businessId` apunta a un negocio que no consta como del
+ * dueño.
  *
  * Va en los warnings —y en el comentario de `app/api/cron/retention/route.ts`—
  * para que revisarlas sea una consulta concreta y no depender de leer logs a
@@ -206,9 +207,9 @@ export type PendingDeletionRun = {
  * Idempotente: una cuenta ya cerrada no está marcada y no se vuelve a tocar;
  * repetir el barrido sobre una a medias solo encuentra lo que falte.
  *
- * Sin `businessId`, un alta marcada que nunca tuvo negocio solo necesita
- * eliminar los accesos y la identidad. Una cuenta anterior no ofrece esa
- * garantía: sigue marcada y se declara en `pending`. Lo mismo si falla un paso.
+ * Sin `businessId`, no hay nada colgando que seguir: se eliminan los accesos y
+ * la identidad. Lo mismo si falla un paso: la cuenta queda marcada y se declara
+ * en `pending`.
  */
 export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
   const db = (await clientPromise).db()
@@ -232,14 +233,8 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
       .lean<{ _id: ObjectId }>()
     const businessId = business?._id.toString() ?? user.businessId ?? null
 
-    if (!businessId && !(businessId === null && user.onboardingWithoutBusiness === true)) {
-      pending.push(userId)
-      console.warn(
-        `[account-deletion] ${userId}: supresión pendiente de revisión, sin businessId que seguir. Pendientes: ${PENDING_DELETIONS_QUERY}`,
-      )
-      continue
-    }
-
+    // Sin negocio por dueño ni `users.businessId` no hay nada que seguir: se
+    // cierran accesos e identidad, sin depender del marcador de alta.
     // El negocio resuelto por dueño es suyo por construcción. El que sale de
     // `users.businessId` es una copia: puede apuntar al negocio de otra cuenta
     // (o a una ficha que no es de nadie) y borrar sus datos sería destruir el
