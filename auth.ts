@@ -32,16 +32,27 @@ async function readCurrentSession(): Promise<Session | null> {
   return auth()
 }
 
-// La sesión previa para el callback `jwt` en un retorno OAuth: la que `auth()`
-// valida (viva, no revocada, no caducada) junto con el `sid` de la cookie, que
-// la sesión pública no expone. Sin sesión válida, o si la cookie no es la misma
-// que validó `auth()`, no hay continuación: es un inicio de sesión real.
-async function readPreviousSession(): Promise<{ id: string; authAt?: number; sid?: string } | undefined> {
-  const user = (await readCurrentSession())?.user
-  if (!user?.id) return undefined
+// El contexto de un retorno OAuth para el callback `jwt`. Auth.js no distingue un
+// vínculo de un login en los parámetros del callback (ver session-user.ts); lo
+// que sí lo marca es la cookie de la petición: si decodifica a un usuario que
+// existe, la librería trata el retorno como vínculo/continuación
+// (`@auth/core/lib/actions/callback/handle-login.js:34–40`).
+//   - `isLink`: la petición traía una cookie de un usuario existente.
+//   - `previous`: la sesión que `auth()` valida (viva, no revocada, no caducada)
+//     junto con el `sid` de la cookie, que la sesión pública no expone; solo si
+//     es la misma cookie que `auth()` validó. Sin ella, no hay continuidad.
+async function readOAuthContext(): Promise<{
+  isLink: boolean
+  previous?: { id: string; authAt?: number; sid?: string }
+}> {
   const raw = await readSessionToken((await cookies()).toString())
-  if (!raw || raw.id !== user.id || raw.authAt !== user.authAt || typeof raw.sid !== 'string') return undefined
-  return { id: user.id, authAt: user.authAt, sid: raw.sid }
+  const rawId = typeof raw?.id === 'string' ? raw.id : undefined
+  const isLink = rawId !== undefined && (await userStillExists(rawId))
+  const user = (await readCurrentSession())?.user
+  if (!raw || !user?.id || raw.id !== user.id || raw.authAt !== user.authAt || typeof raw.sid !== 'string') {
+    return { isLink }
+  }
+  return { isLink, previous: { id: user.id, authAt: user.authAt, sid: raw.sid } }
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -89,8 +100,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // session, every route that requires one answers 401 and (main)/layout.tsx
     // sends the browser to the login page. See lib/auth/session-user.ts.
     async jwt(params) {
-      const previousOAuthUser = params.user && params.account ? await readPreviousSession() : undefined
-      return jwtWithExistenceCheck(params, previousOAuthUser)
+      const { isLink, previous } = params.user && params.account
+        ? await readOAuthContext()
+        : { isLink: false, previous: undefined }
+      return jwtWithExistenceCheck(params, previous, isLink)
     },
     // Compone la sesión de auth.config.ts y añade la antigüedad de la entrada,
     // que es lo que permite pedir una sesión reciente antes de borrar la cuenta.
