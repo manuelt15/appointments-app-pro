@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { MAX_KEYS, bucketCount, clientKey, consume, resetRateLimits } from './rate-limit'
+import { AUTH_LIMIT, AUTH_WINDOW_MS, MAX_KEYS, bucketCount, clientKey, consume, resetRateLimits } from './rate-limit'
 
 beforeEach(resetRateLimits)
 const h = (o: Record<string, string>) => new Headers(o)
@@ -13,6 +13,18 @@ describe('clientKey', () => {
   })
   it('sin cabeceras no hay clave (sin cubo compartido)', () => {
     expect(clientKey(h({}), 'a')).toBeNull()
+  })
+  it('separa por ambito: la misma IP en dos rutas son dos cubos', () => {
+    const headers = h({ 'x-real-ip': '1.1.1.1' })
+    expect(clientKey(headers, 'consent-get')).not.toBe(clientKey(headers, 'consent-post'))
+  })
+})
+
+describe('politica del limitador', () => {
+  it('fija 60 peticiones por IP y ruta en 10 minutos y una cota de 5000 claves', () => {
+    expect(AUTH_LIMIT).toBe(60)
+    expect(AUTH_WINDOW_MS).toBe(10 * 60 * 1000)
+    expect(MAX_KEYS).toBe(5000)
   })
 })
 

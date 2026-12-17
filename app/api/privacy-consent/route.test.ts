@@ -67,6 +67,7 @@ describe('/api/privacy-consent: limite por IP', () => {
     for (let i = 0; i < AUTH_LIMIT; i++) expect(GET(opening('7.7.7.7')).status).toBe(200)
     const blocked = GET(opening('7.7.7.7'))
     expect(blocked.status).toBe(429)
+    expect(blocked.headers.get('cache-control')).toBe('no-store')
     expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0)
     expect(blocked.cookies.get(PRIVACY_NOTICE_TICKET_COOKIE)).toBeUndefined()
     expect(GET(opening('8.8.8.8')).status).toBe(200)
@@ -94,5 +95,22 @@ describe('/api/privacy-consent: limite por IP', () => {
 
   it('sin IP fiable no hay tope: nadie recibe 429 por un cubo compartido', () => {
     for (let i = 0; i < AUTH_LIMIT + 5; i++) expect(GET(opening()).status).toBe(200)
+  })
+
+  it('agotar el GET de una IP no bloquea el POST de esa misma IP', async () => {
+    const { ticket } = await GET(opening()).json()
+    for (let i = 0; i < AUTH_LIMIT; i++) expect(GET(opening('7.7.7.7')).status).toBe(200)
+    expect(GET(opening('7.7.7.7')).status).toBe(429)
+    const accepted = await POST(new NextRequest('https://example.test/api/privacy-consent', {
+      method: 'POST',
+      headers: {
+        origin: 'https://example.test',
+        'content-type': 'application/json',
+        'x-real-ip': '7.7.7.7',
+        cookie: `${PRIVACY_NOTICE_TICKET_COOKIE}=${ticket}`,
+      },
+      body: JSON.stringify({ accepted: true, provider: 'google', version: PRIVACY_NOTICE_VERSION, ticket }),
+    }))
+    expect(accepted.status).toBe(200)
   })
 })
