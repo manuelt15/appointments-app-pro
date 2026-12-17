@@ -285,29 +285,48 @@ export async function finishPendingDeletions(): Promise<PendingDeletionRun> {
 
 const ORPHAN_EMPLOYEE_AGE_MS = 15 * 60 * 1000
 
+export type OrphanEmployeeRun =
+  | { mode: 'simulacion'; wouldDelete: number }
+  | { mode: 'aplicar'; deleted: number }
+
 /**
  * Reconciliador de fichas huérfanas: empleados cuyo `businessId` no corresponde
  * a ningún `Business` existente y que ya tienen más de 15 minutos. El margen
  * deja fuera un alta en curso que todavía no ha confirmado su negocio.
- * Devuelve cuántas fichas se han borrado.
+ *
+ * Por defecto solo cuenta lo que borraría (`mode: 'simulacion'`) y lo deja en
+ * el log; el borrado masivo solo ocurre cuando `ORPHAN_EMPLOYEES_PURGE` vale
+ * exactamente `'aplicar'`, porque las escrituras masivas en producción las
+ * autoriza Manuel.
  */
-export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<number> {
+export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<OrphanEmployeeRun> {
+  const apply = process.env.ORPHAN_EMPLOYEES_PURGE === 'aplicar'
   const cutoff = new Date(now.getTime() - ORPHAN_EMPLOYEE_AGE_MS)
   const stale = { createdAt: { $lt: cutoff } }
   const businessIds = await Employee.distinct('businessId', stale)
-  let deleted = 0
+  let count = 0
   for (const raw of businessIds) {
     const businessId = typeof raw === 'string' ? businessPointer(raw) : null
     if (businessId === null) {
       // Ausente, null o cadena vacía no apuntan a ningún negocio.
       const pointerFilter = raw == null ? { $in: [null, ''] } : raw
-      deleted += (await Employee.deleteMany({ ...stale, businessId: pointerFilter })).deletedCount
+      count += apply
+        ? (await Employee.deleteMany({ ...stale, businessId: pointerFilter })).deletedCount
+        : await Employee.countDocuments({ ...stale, businessId: pointerFilter })
       continue
     }
     // Un identificador con formato inválido no puede corresponder a ningún
     // `Business`: se trata como huérfano sin lanzar el cast de Mongoose.
     if (ObjectId.isValid(businessId) && (await Business.exists({ _id: businessId }))) continue
-    deleted += (await Employee.deleteMany({ ...stale, businessId })).deletedCount
+    count += apply
+      ? (await Employee.deleteMany({ ...stale, businessId })).deletedCount
+      : await Employee.countDocuments({ ...stale, businessId })
   }
-  return deleted
+  if (!apply) {
+    console.info(
+      `[orphan-employees] simulacion: ${count} fichas huerfanas de mas de 15 minutos; para borrarlas, ORPHAN_EMPLOYEES_PURGE=aplicar`,
+    )
+    return { mode: 'simulacion', wouldDelete: count }
+  }
+  return { mode: 'aplicar', deleted: count }
 }

@@ -102,7 +102,7 @@ describe('GET /api/cron/retention', () => {
     recordsDistinct.mockResolvedValue([])
     businessesFind.mockReturnValue(cursor([]))
     finishPendingDeletions.mockResolvedValue({ completed: [], pending: [] })
-    reconcileOrphanEmployees.mockResolvedValue(0)
+    reconcileOrphanEmployees.mockResolvedValue({ mode: 'simulacion', wouldDelete: 0 })
     vi.stubEnv('CRON_SECRET', 'secreto-de-prueba')
   })
 
@@ -241,15 +241,25 @@ describe('GET /api/cron/retention', () => {
     expect(body.data.deletions).toEqual({ completed: 1, pending: 2 })
   })
 
-  it('reconcilia fichas huérfanas y las cuenta en la respuesta', async () => {
-    reconcileOrphanEmployees.mockResolvedValue(3)
+  it('reconcilia fichas huérfanas y devuelve el recuento de simulación en la respuesta', async () => {
+    reconcileOrphanEmployees.mockResolvedValue({ mode: 'simulacion', wouldDelete: 3 })
 
     const response = await GET(request('Bearer secreto-de-prueba'))
     const body = await response.json()
 
     expect(response.status).toBe(200)
     expect(reconcileOrphanEmployees).toHaveBeenCalledTimes(1)
-    expect(body.data.orphanEmployees).toBe(3)
+    expect(body.data.orphanEmployees).toEqual({ mode: 'simulacion', wouldDelete: 3 })
+  })
+
+  it('con la purga aplicada devuelve el recuento de fichas borradas', async () => {
+    reconcileOrphanEmployees.mockResolvedValue({ mode: 'aplicar', deleted: 2 })
+
+    const response = await GET(request('Bearer secreto-de-prueba'))
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.data.orphanEmployees).toEqual({ mode: 'aplicar', deleted: 2 })
   })
 
   it('no intenta cerrar supresiones sin el secreto de Vercel Cron', async () => {
