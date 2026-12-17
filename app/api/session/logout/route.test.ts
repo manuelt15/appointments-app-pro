@@ -180,4 +180,12 @@ describe('POST /api/session/logout: revoca todas las cookies de sesión de la pe
     expect((await POST(request({ cookie }))).status).toBe(500)
     spy.mockRestore()
   })
+
+  it('revoca el sid de un token con comillas o espacios Unicode, tal como lo resuelve Auth.js (getToken raw)', async () => {
+    const value = await sealed(PLAIN_NAME, 'sid-citado')
+
+    await POST(request({ cookie: `${PLAIN_NAME}="${value}"` }))
+
+    expect(revokedSids()).toEqual(['sid-citado'])
+  })
 })

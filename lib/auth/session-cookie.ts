@@ -14,6 +14,8 @@
  * normal a la vez.
  */
 
+import { getToken } from 'next-auth/jwt'
+
 export interface SessionCookie {
   /** Nombre base (sin el índice de fragmento): es la `salt` con la que Auth.js firmó el JWT. */
   name: string
@@ -122,34 +124,42 @@ export function sessionCookieNames(cookieHeader: string): string[] {
   return [...names]
 }
 
-/** `parse` de Auth.js: gana la PRIMERA aparición de un nombre (`@auth/core/lib/vendored/cookie.js:94–105`). */
-function firstWins(cookieHeader: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const { name, value } of pairs(cookieHeader)) {
-    if (out[name] === undefined) out[name] = value
+/**
+ * El valor EFECTIVO de cada cookie de sesión, el que Auth.js entrega a
+ * `jwt.decode`, obtenido con el propio `getToken` público de `next-auth/jwt` en
+ * modo `raw` (`@auth/core/jwt.js:85–106`): usa el parser y el `SessionStore`
+ * reales (primera aparición, comillas y espacios exactamente como ellos, orden
+ * de fragmentos, nombres por prefijo) sin imitarlos. `parse` y `SessionStore` no
+ * están exportados por el paquete. Solo se le pasa la cabecera `Cookie`: nunca
+ * `Authorization`. Un valor por cada uno de los tres nombres, solo si no vacío.
+ */
+export async function rawSessionValues(cookieHeader: string): Promise<SessionCookie[]> {
+  const out: SessionCookie[] = []
+  for (const name of SESSION_COOKIE_PREFIXES) {
+    const value = await getToken({
+      req: { headers: new Headers({ cookie: cookieHeader }) },
+      raw: true,
+      cookieName: name,
+      secureCookie: name !== 'authjs.session-token',
+    })
+    if (value) out.push({ name, value })
   }
   return out
 }
 
 /**
- * Reconstruye, para cada prefijo, el valor EXACTO que `SessionStore` de Auth.js
- * entregaría a `jwt.decode`: cookies con valor no vacío cuyo nombre empieza por
- * el prefijo (constructor, `@auth/core/lib/utils/cookie.js:128–133`), ordenadas
- * por `parseInt(último segmento tras '.' || "0")` y concatenadas (getter `value`,
- * `cookie.js:139–147`). Cubre nombres con sufijos raros y mezclas de base y
- * fragmentos que `listSessionCookies` no ve. Devuelve solo los prefijos con valor.
+ * Guarda del login OAuth: hay sesión si la enumeración por prefijo encuentra una
+ * cookie no vacía O si Auth.js (getToken raw) resuelve un valor no vacío para
+ * alguno de los tres nombres. La unión: nunca menos estricta que cada una sola
+ * (el parser de Auth.js conserva comillas, así que `""` es no vacío para él).
  */
-export function sessionStoreValues(cookieHeader: string): SessionCookie[] {
-  const cookies = firstWins(cookieHeader)
-  const out: SessionCookie[] = []
-  for (const name of SESSION_COOKIE_PREFIXES) {
-    const chunks = Object.entries(cookies).filter(([n, v]) => n.startsWith(name) && v)
-    if (chunks.length === 0) continue
-    // `sort` estable, igual que el de Auth.js sobre las claves en orden de inserción.
-    chunks.sort(([a], [b]) => parseInt(a.split('.').pop() || '0') - parseInt(b.split('.').pop() || '0'))
-    out.push({ name, value: chunks.map(([, v]) => v).join('') })
+export async function sessionCookiePresent(cookieHeader: string): Promise<boolean> {
+  if (hasSessionCookie(cookieHeader)) return true
+  try {
+    return (await rawSessionValues(cookieHeader)).length > 0
+  } catch {
+    return true // fail closed: si no se puede leer como Auth.js, no se abre sesión
   }
-  return out
 }
 
 /**

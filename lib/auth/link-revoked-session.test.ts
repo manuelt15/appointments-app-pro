@@ -212,6 +212,8 @@ describe('008: login OAuth con cualquier cookie de sesión presente = sin sesió
     ['fragmentada', `${SECURE_NAME}.0=a; ${SECURE_NAME}.1=b`],
     ['repetida', `${PLAIN_NAME}=uno; ${PLAIN_NAME}=dos`],
     ['ilegible', `${PLAIN_NAME}=%%%basura`],
+    ['citado vacío (valor no vacío para Auth.js)', `${PLAIN_NAME}=""`],
+    ['espacio Unicode', `${PLAIN_NAME}=\u00a0`],
     ['con sufijo raro', `${PLAIN_NAME}X=algo`],
     ['fragmento no numérico', `${SECURE_NAME}.abc=algo`],
     ['base y fragmentos mezclados', `${PLAIN_NAME}=a; ${PLAIN_NAME}.0=b`],
