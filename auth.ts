@@ -2,12 +2,12 @@ import NextAuth, { type Session } from 'next-auth'
 import Google from 'next-auth/providers/google'
 import GitHub from 'next-auth/providers/github'
 import { MongoDBAdapter } from '@auth/mongodb-adapter'
-import { clientPromise } from '@/lib/mongodb/client'
+import { connectMongoClient } from '@/lib/mongodb/client'
 import { consumePrivacyConsent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth-consent'
 import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists } from '@/lib/auth/session-user'
 import { authConfig } from './auth.config'
 
-const adapter = MongoDBAdapter(clientPromise)
+const adapter = MongoDBAdapter(connectMongoClient)
 
 async function readCurrentSession(): Promise<Session | null> {
   return auth()
