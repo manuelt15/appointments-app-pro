@@ -7,12 +7,6 @@ const CorrectionSchema = new Schema({
   employeeId: { type: String, required: true },
   startTime: { type: Date, required: true },
   endTime: { type: Date, required: true },
-  type: {
-    type: String,
-    enum: ['shift', 'vacation', 'sick_leave', 'time_off'],
-    required: true,
-  },
-  notes: { type: String },
 }, { _id: false })
 
 const ShiftSchema = new Schema({

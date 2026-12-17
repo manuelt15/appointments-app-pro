@@ -117,7 +117,9 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
           $set: { ...changes, employeeId: canonicalId, startTime, endTime },
           // La version anterior no se pierde: queda con su fecha, quien la cambio
           // y, si el cliente lo manda, el motivo. Asi una correccion del registro
-          // de jornada se puede reconstruir.
+          // de jornada se puede reconstruir. No se guardan `notes` ni el tipo de
+          // ausencia: las notas pueden ser medicas y una baja es dato de salud
+          // (art. 9 del RGPD) que no debe quedarse anos en el historial.
           $push: {
             corrections: {
               at: new Date(),
@@ -126,8 +128,6 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
               employeeId: current.employeeId,
               startTime: current.startTime,
               endTime: current.endTime,
-              type: current.type,
-              notes: current.notes,
             },
           },
           $inc: { __v: 1 },

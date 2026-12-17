@@ -319,9 +319,11 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
       employeeId: UPPER_ID,
       startTime: OPEN.startTime,
       endTime: OPEN.endTime,
-      type: 'shift',
-      notes: 'sin coche',
     })
+    // El registro de jornada no conserva notas ni el tipo de ausencia: una baja
+    // es dato de salud y no debe quedarse anos en el historial de correcciones.
+    expect(update.$push.corrections).not.toHaveProperty('notes')
+    expect(update.$push.corrections).not.toHaveProperty('type')
     expect(update.$push.corrections.at).toBeInstanceOf(Date)
   })
 
@@ -488,7 +490,41 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
       $push: { corrections: Record<string, unknown> }
     }
     expect(update.$push.corrections).not.toHaveProperty('reason')
-    expect(update.$push.corrections).toMatchObject({ notes: 'sin coche', by: 'u1' })
+    expect(update.$push.corrections).not.toHaveProperty('notes')
+    expect(update.$push.corrections).not.toHaveProperty('type')
+    expect(update.$push.corrections).toMatchObject({
+      by: 'u1',
+      employeeId: UPPER_ID,
+      startTime: PAST.startTime,
+      endTime: PAST.endTime,
+    })
+  })
+
+  it('las correcciones no guardan las notas ni el tipo de ausencia', async () => {
+    const sick = { ...PAST, type: 'sick_leave', notes: 'parte medico: lumbalgia' }
+    arm(sick)
+
+    const response = await PUT(
+      putBody({ startTime: '2026-01-10T10:00:00.000Z', reason: 'entro a las 10' }),
+      context,
+    )
+
+    expect(response.status).toBe(200)
+    const update = shiftFindOneAndUpdate.mock.calls[0][1] as {
+      $push: { corrections: Record<string, unknown> }
+    }
+    const correction = update.$push.corrections
+    expect(correction).not.toHaveProperty('notes')
+    expect(correction).not.toHaveProperty('type')
+    expect(JSON.stringify(correction)).not.toContain('lumbalgia')
+    expect(correction).toMatchObject({
+      by: 'u1',
+      reason: 'entro a las 10',
+      employeeId: UPPER_ID,
+      startTime: sick.startTime,
+      endTime: sick.endTime,
+    })
+    expect(correction.at).toBeInstanceOf(Date)
   })
 
   it('la clave de API recibe el detalle sin las notas de salud', async () => {
