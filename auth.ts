@@ -7,7 +7,7 @@ import { consumePrivacyConsent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth
 import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists } from '@/lib/auth/session-user'
 import { revokeSessionOnSignOut } from '@/lib/auth/revoked-sessions'
 import { markFreshSignup, consumeFreshSignup } from '@/lib/auth/fresh-signups'
-import { hasSessionCookie, sessionCookieNames, sessionCookieClearing } from '@/lib/auth/session-cookie'
+import { sessionCookiePresent, sessionCookieNames, sessionCookieClearing } from '@/lib/auth/session-cookie'
 import { privacyOAuthAttempt } from '@/lib/legal/privacy-consent'
 import { cookies, headers } from 'next/headers'
 import { authConfig } from './auth.config'
@@ -55,7 +55,7 @@ async function oauthLoginBlockedBySessionCookie(): Promise<boolean> {
   } catch {
     return true
   }
-  if (!hasSessionCookie(cookieHeader)) return false
+  if (!(await sessionCookiePresent(cookieHeader))) return false
   try {
     const store = await cookies()
     for (const name of sessionCookieNames(cookieHeader)) store.set(sessionCookieClearing(name))

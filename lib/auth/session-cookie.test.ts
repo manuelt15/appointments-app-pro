@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { getToken } from 'next-auth/jwt'
 // El paquete no exporta estas rutas: se importa el fichero instalado para
 // comparar contra el SessionStore y el parser reales.
 import { SessionStore } from '../../node_modules/@auth/core/lib/utils/cookie.js'
@@ -7,7 +8,8 @@ import {
   hasSessionCookie,
   listSessionCookies,
   sessionCookieNames,
-  sessionStoreValues,
+  rawSessionValues,
+  sessionCookiePresent,
   withExpiredSessionCookies,
 } from './session-cookie'
 
@@ -182,37 +184,54 @@ describe('regla de Auth.js: todo nombre que EMPIECE por el prefijo con valor no 
   })
 })
 
-describe('sessionStoreValues reconstruye el valor EXACTO de SessionStore de @auth/core', () => {
-  const real = (header: string, name: string) =>
-    new SessionStore({ name, options: {} } as never, parse(header) as never, console as never).value
+const real = (header: string, name: string) =>
+  new SessionStore({ name, options: {} } as never, parse(header) as never, console as never).value
 
+const NAMES = ['__Secure-authjs.session-token', '__Host-authjs.session-token', 'authjs.session-token']
+const viaGetToken = async (header: string, name: string) =>
+  (await getToken({
+    req: { headers: new Headers({ cookie: header }) },
+    raw: true,
+    cookieName: name,
+    secureCookie: name !== 'authjs.session-token',
+  })) ?? ''
+
+describe('rawSessionValues: el valor efectivo de Auth.js, no una imitación', () => {
+  // Los casos de la comparación del CISO (ronda 9) más la matriz anterior.
   const entradas: Array<[string, string]> = [
+    ['valor normal', `${PLAIN}=normal`],
+    ['valor citado', `${PLAIN}="citado"`],
+    ['citado vacío', `${PLAIN}=""`],
+    ['espacios ASCII y tabulación', `${PLAIN}=  con espacios\t`],
+    ['espacios Unicode (Latin-1, lo que cabe en una cabecera HTTP)', `${PLAIN}=\u00a0unicode\u0085`],
     ['base + fragmentos mezclados', `${PLAIN}=B; ${PLAIN}.1=y; ${PLAIN}.0=x`],
     ['sufijo raro y fragmentos', `${PLAIN}X=raro; ${PLAIN}.0=a; ${PLAIN}.1=b`],
     ['fragmento no numérico', `${PLAIN}.abc=k; ${PLAIN}.2=c; ${PLAIN}.1=b`],
-    ['duplicados: gana la primera aparición', `${PLAIN}=uno; ${PLAIN}=dos; ${PLAIN}.0=p; ${PLAIN}.0=q`],
-    ['orden numérico, no alfabético', Array.from({ length: 12 }, (_, i) => `${SECURE}.${11 - i}=c${11 - i}`).join('; ')],
+    ['duplicados: gana la primera', `${PLAIN}=uno; ${PLAIN}=dos; ${PLAIN}.0=p; ${PLAIN}.0=q`],
+    ['orden numérico', Array.from({ length: 12 }, (_, i) => `${SECURE}.${11 - i}=c${11 - i}`).join('; ')],
     ['vacías ignoradas', `${PLAIN}.0=; ${PLAIN}.1=z`],
-    ['los tres prefijos a la vez', `${SECURE}=s; ${PLAIN}=n; __Host-authjs.session-token=h`],
+    ['los tres prefijos', `${SECURE}=s; ${PLAIN}=n; __Host-authjs.session-token=h`],
   ]
 
-  it.each(entradas)('%s: mismo valor que SessionStore, por prefijo', (_n, header) => {
-    for (const name of ['__Secure-authjs.session-token', '__Host-authjs.session-token', 'authjs.session-token']) {
-      const esperado = real(header, name)
-      const mio = sessionStoreValues(header).find((c) => c.name === name)
-      expect(mio?.value ?? '').toBe(esperado)
+  it.each(entradas)('%s: el valor por nombre es exactamente el de getToken raw y el de SessionStore', async (_n, header) => {
+    const mios = await rawSessionValues(header)
+    for (const name of NAMES) {
+      const esperado = await viaGetToken(header, name)
+      expect(mios.find((c) => c.name === name)?.value ?? '').toBe(esperado)
+      expect(esperado).toBe(real(header, name))
     }
   })
-})
 
-describe('sessionCookieNames: los nombres crudos presentes (para borrarlos)', () => {
-  it('lista cada nombre una vez, con sus fragmentos', () => {
-    expect(
-      sessionCookieNames(`${SECURE}.0=a; ${SECURE}.1=b; ${PLAIN}=c; ${PLAIN}=d; otra=1`).sort(),
-    ).toEqual([PLAIN, `${SECURE}.0`, `${SECURE}.1`].sort())
+  it('el citado vacío es presencia para Auth.js: la guarda lo bloquea (antes era un falso negativo)', async () => {
+    expect(hasSessionCookie(`${PLAIN}=""`)).toBe(false)
+    expect(await sessionCookiePresent(`${PLAIN}=""`)).toBe(true)
   })
 
-  it('sin cookies de sesión → vacío', () => {
-    expect(sessionCookieNames('a=1')).toEqual([])
+  it('la guarda es la unión: lo que ve la enumeración o getToken', async () => {
+    expect(await sessionCookiePresent(`${PLAIN}X=v`)).toBe(true)
+    expect(await sessionCookiePresent(`${PLAIN}="citado"`)).toBe(true)
+    expect(await sessionCookiePresent(`${PLAIN}=\u00a0`)).toBe(true)
+    expect(await sessionCookiePresent('a=1; otra=2')).toBe(false)
+    expect(await sessionCookiePresent(`${PLAIN}=; ${SECURE}.0=`)).toBe(false)
   })
 })
