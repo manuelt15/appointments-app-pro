@@ -26,8 +26,6 @@ export function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const limited = limitByIp(request, 'consent-post')
-  if (limited) return limited
   if (request.headers.get('origin') !== request.nextUrl.origin) return apiError('Invalid origin', 403)
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') {
     return apiError('Expected JSON', 415)
@@ -39,6 +37,12 @@ export async function POST(request: NextRequest) {
       ticket !== request.cookies.get(PRIVACY_NOTICE_TICKET_COOKIE)?.value || !readPrivacyNoticeTicket(ticket)) {
     return apiError('Open the current privacy notice before accepting it', 400)
   }
+
+  // El cupo solo cuenta peticiones validas (origen, formato, cuerpo y ticket ya
+  // comprobados): las invalidas no gastan cupo, asi que una IP compartida no se
+  // agota con basura. Va justo antes de signIn, que es el trabajo OAuth que se acota.
+  const limited = limitByIp(request, 'consent-post')
+  if (limited) return limited
 
   // Auth.js inicia el flujo y guarda su propia cookie de state. No se firma
   // un state elegido por el cliente: debe venir de este mismo inicio OAuth.

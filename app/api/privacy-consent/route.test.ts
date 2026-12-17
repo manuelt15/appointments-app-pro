@@ -95,6 +95,36 @@ describe('/api/privacy-consent: limite por IP', () => {
     expect(signIn).not.toHaveBeenCalled()
   })
 
+  it('una peticion invalida no gasta cupo: 100 POST invalidos de la misma IP no impiden el valido', async () => {
+    const { ticket } = await GET(opening()).json()
+    const post = (over: { origin?: string; contentType?: string; body?: string; cookie?: string } = {}) =>
+      new NextRequest('https://example.test/api/privacy-consent', {
+        method: 'POST',
+        headers: {
+          origin: over.origin ?? 'https://example.test',
+          'content-type': over.contentType ?? 'application/json',
+          'x-real-ip': '7.7.7.7',
+          cookie: `${PRIVACY_NOTICE_TICKET_COOKIE}=${over.cookie ?? ticket}`,
+        },
+        body: over.body ?? JSON.stringify({ accepted: true, provider: 'google', version: PRIVACY_NOTICE_VERSION, ticket }),
+      })
+    const invalid = [
+      () => post({ origin: 'https://evil.test' }),
+      () => post({ contentType: 'text/plain' }),
+      () => post({ body: 'no es json' }),
+      () => post({ body: JSON.stringify({ accepted: false, provider: 'google', version: PRIVACY_NOTICE_VERSION, ticket }) }),
+      () => post({ cookie: 'otro-navegador' }),
+    ]
+    for (let i = 0; i < 100; i++) {
+      const status = (await POST(invalid[i % invalid.length]())).status
+      expect(status).not.toBe(429)
+      expect(status).toBeGreaterThanOrEqual(400)
+    }
+    expect(signIn).not.toHaveBeenCalled()
+    expect((await POST(post())).status).toBe(200)
+    expect(signIn).toHaveBeenCalledTimes(1)
+  })
+
   it('sin IP fiable no hay tope: nadie recibe 429 por un cubo compartido', () => {
     for (let i = 0; i < AUTH_LIMIT + 5; i++) expect(GET(opening()).status).toBe(200)
   })
