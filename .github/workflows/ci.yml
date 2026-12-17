@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Valores de mentira: ni el build ni los tests tocan ninguna base ni proveedor.
+    # No hay secretos ni tokens en este fichero y no se ejecutan los tests de
+    # integracion (`test:integration`), que necesitan un Mongo.
+    env:
+      MONGODB_URI: mongodb://127.0.0.1:1/build-sin-bd
+      AUTH_SECRET: build-sin-secreto
+      NEXTAUTH_SECRET: build-sin-secreto
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # Algunos tests leen el arbol del servidor MCP (mcp/node_modules).
+      - run: npm ci --prefix mcp
+      - run: npm run lint
+      # Los tipos PageProps/RouteContext los genera typegen: sin el, tsc falla.
+      - run: npx next typegen
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
