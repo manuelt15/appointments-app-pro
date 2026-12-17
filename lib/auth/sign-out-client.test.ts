@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { runSignOut, signOutWithRevocation } from './sign-out-client'
+import { requestSessionRevocation, runSignOut, signOutWithRevocation } from './sign-out-client'
 
 describe('cierre de sesión desde la interfaz', () => {
   it('revoca primero y solo después cierra la sesión del navegador', async () => {
@@ -86,5 +86,16 @@ describe('runSignOut: botón usable tras un fallo (Sidebar, cuenta huérfana, re
     await runSignOut(deps)
 
     expect(state.failed).toBe(false)
+  })
+})
+
+describe('requestSessionRevocation (test de calidad)', () => {
+  it('pide la revocación al servidor con POST y credenciales del mismo origen y devuelve si fue bien', async () => {
+    const ok = vi.fn(async () => new Response('{"success":true}', { status: 200 }))
+    const ko = vi.fn(async () => new Response('{"success":false}', { status: 500 }))
+
+    expect(await requestSessionRevocation(ok as unknown as typeof fetch)).toBe(true)
+    expect(ok).toHaveBeenCalledWith('/api/session/logout', { method: 'POST', credentials: 'same-origin' })
+    expect(await requestSessionRevocation(ko as unknown as typeof fetch)).toBe(false)
   })
 })

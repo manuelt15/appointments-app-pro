@@ -8,8 +8,12 @@ vi.mock('@/lib/auth/revoked-sessions', () => ({ revokeSession: mocks.revokeSessi
 
 import { POST } from './route'
 
-function request(origin: string | null = 'http://localhost', cookie = 'authjs.session-token=t') {
-  const headers: Record<string, string> = { cookie }
+function request(
+  origin: string | null = 'http://localhost',
+  cookie = 'authjs.session-token=t',
+  extra: Record<string, string> = {},
+) {
+  const headers: Record<string, string> = { cookie, ...extra }
   if (origin) headers.origin = origin
   return new NextRequest('http://localhost/api/session/logout', { method: 'POST', headers })
 }
@@ -28,6 +32,7 @@ describe('POST /api/session/logout', () => {
     const response = await POST(request())
 
     expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
     expect(mocks.revokeSession).toHaveBeenCalledWith(token)
   })
 
@@ -59,7 +64,7 @@ describe('POST /api/session/logout', () => {
   })
 
   it('lee la cookie con el secreto del servidor y no acepta el encabezado Authorization', async () => {
-    await POST(request())
+    await POST(request('http://localhost', 'authjs.session-token=t', { authorization: 'Bearer token-colado' }))
 
     const args = mocks.getToken.mock.calls[0][0]
     expect(args.secret).toBe('secreto-de-prueba')

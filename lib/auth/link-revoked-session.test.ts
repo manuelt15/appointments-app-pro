@@ -207,4 +207,25 @@ describe('008: continuidad del vínculo OAuth en el callback jwt de auth.ts', ()
 
     expect(token.sid).not.toBe('sid-otro')
   })
+
+  it('alta nueva de una cuenta que ya no existe: no vincula aunque el alta sea de esta petición', async () => {
+    const created = await adapter.createUser({ email: 'borrada@example.com' })
+    mocks.usersFindOne.mockResolvedValue(null)
+
+    await expect(adapter.linkAccount(account(created.id))).rejects.toThrow('A recent sign-in is required')
+    expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
+  })
+
+  it('el permiso de alta inicial caduca: pasados más de 60 s ya no vincula sin sesión', async () => {
+    const created = await adapter.createUser({ email: 'tarde@example.com' })
+    const later = Date.now() + 61 * 1000
+    vi.useFakeTimers()
+    vi.setSystemTime(later)
+    try {
+      await expect(adapter.linkAccount(account(created.id))).rejects.toThrow('A recent sign-in is required')
+      expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
