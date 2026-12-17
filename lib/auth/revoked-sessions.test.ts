@@ -174,70 +174,15 @@ describe('008: tokens anteriores y sid solo al iniciar sesión', () => {
     expect(a.authAt as number).toBeGreaterThanOrEqual(before)
   })
 
-  it('la continuación OAuth (vínculo) conserva el MISMO sid y el mismo inicio', async () => {
-    const authAt = now() - 5 * 60 * 1000
+  it('un inicio de sesión real sella sid y authAt nuevos aunque el token entrante traiga otros: no se hereda nada', async () => {
+    const entrante = { sid: 'sid-viejo', authAt: now() - 5 * 60 * 1000 }
+
     const token = (await sessionUser.jwtWithExistenceCheck(
-      params({}, { user: { id: USER }, account: { provider: 'google' } }),
-      { id: USER, authAt, sid: 'sid-previo' },
+      params({ ...entrante }, { user: { id: USER }, account: { provider: 'google' } }),
     )) as Record<string, unknown>
 
-    expect(token.authAt).toBe(authAt)
-    expect(token.sid).toBe('sid-previo')
-  })
-
-  it('un inicio de sesión real (sin sesión previa ni vínculo) estrena sid', async () => {
-    const authAt = now() - 5 * 60 * 1000
-    const sinSid = (await sessionUser.jwtWithExistenceCheck(
-      params({}, { user: { id: USER }, account: { provider: 'google' } }),
-      { id: USER, authAt },
-    )) as Record<string, unknown>
-    const real = (await sessionUser.jwtWithExistenceCheck(
-      params({}, { user: { id: USER }, account: { provider: 'google' } }),
-    )) as Record<string, unknown>
-
-    expect(real.sid).toEqual(expect.any(String))
-    expect(sinSid.sid).toEqual(expect.any(String))
-  })
-
-  it('un VÍNCULO sin continuidad demostrada devuelve null (no sella sid nuevo)', async () => {
-    const authAt = now() - 5 * 60 * 1000
-    const link = (previous?: { id: string; authAt?: number; sid?: string }) =>
-      sessionUser.jwtWithExistenceCheck(
-        params({}, { user: { id: USER }, account: { provider: 'github' } }),
-        previous,
-        true,
-      )
-
-    expect(await link(undefined)).toBeNull()
-    expect(await link({ id: 'otro', authAt, sid: 'sid-de-otro' })).toBeNull()
-    expect(await link({ id: USER, authAt })).toBeNull()
-    expect(await link({ id: USER, sid: 'sid-sin-inicio' })).toBeNull()
-  })
-
-  it('un vínculo con continuidad demostrada conserva sid y authAt', async () => {
-    const authAt = now() - 5 * 60 * 1000
-
-    const token = await sessionUser.jwtWithExistenceCheck(
-      params({}, { user: { id: USER }, account: { provider: 'github' } }),
-      { id: USER, authAt, sid: 'sid-viva' },
-      true,
-    )
-
-    expect(token).toMatchObject({ id: USER, authAt, sid: 'sid-viva' })
-  })
-
-  it('caso del CISO: copia de la cookie anterior al vínculo, logout de la sesión continuada: la copia queda rechazada', async () => {
-    const original = live('sid-original')
-    // Vínculo OAuth: Auth.js pasa `user` al callback y la sesión sigue siendo la misma.
-    const continuada = (await sessionUser.jwtWithExistenceCheck(
-      params({}, { user: { id: USER }, account: { provider: 'github' } }),
-      { id: USER, authAt: original.authAt, sid: original.sid },
-    )) as Record<string, unknown>
-
-    await revoked.revokeSession(continuada)
-
-    expect(await sessionUser.jwtWithExistenceCheck(params({ ...original }))).toBeNull()
-    expect(await sessionUser.jwtWithExistenceCheck(params({ ...continuada }))).toBeNull()
+    expect(token.sid).not.toBe('sid-viejo')
+    expect(token.authAt).not.toBe(entrante.authAt)
   })
 })
 

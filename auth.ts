@@ -7,7 +7,7 @@ import { consumePrivacyConsent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth
 import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists } from '@/lib/auth/session-user'
 import { revokeSessionOnSignOut } from '@/lib/auth/revoked-sessions'
 import { markFreshSignup, consumeFreshSignup } from '@/lib/auth/fresh-signups'
-import { resolveSessionCookie, sessionCookieIsSecure } from '@/lib/auth/session-cookie'
+import { listSessionCookies, sessionCookieNames, sessionCookieClearing } from '@/lib/auth/session-cookie'
 import { privacyOAuthAttempt } from '@/lib/legal/privacy-consent'
 import { cookies, headers } from 'next/headers'
 import { authConfig } from './auth.config'
@@ -32,32 +32,38 @@ async function readCurrentSession(): Promise<Session | null> {
   return auth()
 }
 
-// El contexto de un retorno OAuth para el callback `jwt`. Auth.js no distingue un
-// vínculo de un login en los parámetros del callback (ver session-user.ts); lo
-// que sí lo marca es la cookie de la petición. Se elige y valida con la MISMA
-// función que el logout (lib/auth/session-cookie.ts): nombre de cookie según la
-// regla de Auth.js, una decodificación, y el `sid` que se conserva es el de ESE
-// token validado (no el de otra lectura).
-//   - `isLink`: la cookie elegida decodifica a un usuario que existe.
-//   - `previous`: ese token, validado (forma, vida, no revocado, usuario existe).
-async function readOAuthContext(): Promise<{
-  isLink: boolean
-  previous?: { id: string; authAt?: number; sid?: string }
-}> {
-  const secure = sessionCookieIsSecure({
-    envUrl: process.env.AUTH_URL ?? process.env.NEXTAUTH_URL,
-    forwardedProto: (await headers()).get('x-forwarded-proto'),
-    // Fuera de un Request no hay URL: sin cabecera ni AUTH_URL, https en
-    // producción (Vercel siempre fija la cabecera) y http en desarrollo local.
-    fallbackProtocol: process.env.NODE_ENV === 'production' ? 'https:' : 'http:',
-  })
-  const resolved = await resolveSessionCookie((await cookies()).toString(), secure)
-  if (!resolved) return { isLink: false }
-  const { valid } = resolved
-  return {
-    isLink: resolved.isLink,
-    previous: valid ? { id: valid.userId, authAt: valid.authAt, sid: valid.sid } : undefined,
+// Login OAuth con cookie de sesión presente = SIN sesión (decisión de Manuel,
+// 17/12: no conservar nada, fallar en cerrado). La app no tiene función de
+// vincular cuentas (no hay botón; la única entrada OAuth es el login por
+// `POST /api/privacy-consent`, y el proxy manda `/login` a `/home` con sesión),
+// así que un retorno OAuth con una cookie de sesión en la petición solo ocurre
+// por una vía lateral. Auth.js lo trataría como vínculo con la sesión de esa
+// cookie (`@auth/core/lib/actions/callback/handle-login.js:34–40`, que lee la
+// cabecera original con su parser y se queda con la PRIMERA aparición de un
+// nombre repetido) y no hay forma fiable de saber cuál de varias cookies
+// eligió. Por eso aquí no se elige ni se conserva nada: se mira la cabecera
+// `cookie` CRUDA (sin decodificar, sin `cookies()` de Next que pisa los
+// repetidos, sin depender del protocolo) y, si hay cualquier cookie de sesión,
+// se devuelve `null` y se borran todas para que el segundo intento entre normal.
+// Fuera de una petición `headers()` lanza: también `null` (fail closed). Auth.js
+// solo llama al callback con `user` dentro del handler de la ruta, así que ese
+// caso no ocurre en funcionamiento normal.
+async function oauthLoginBlockedBySessionCookie(): Promise<boolean> {
+  let cookieHeader: string
+  try {
+    cookieHeader = (await headers()).get('cookie') ?? ''
+  } catch {
+    return true
   }
+  if (listSessionCookies(cookieHeader).length === 0) return false
+  try {
+    const store = await cookies()
+    for (const name of sessionCookieNames(cookieHeader)) store.set(sessionCookieClearing(name))
+  } catch {
+    // Sin poder borrarlas el resultado es el mismo (`null`); solo se pierde el
+    // atajo para el segundo intento.
+  }
+  return true
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -105,10 +111,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // session, every route that requires one answers 401 and (main)/layout.tsx
     // sends the browser to the login page. See lib/auth/session-user.ts.
     async jwt(params) {
-      const { isLink, previous } = params.user && params.account
-        ? await readOAuthContext()
-        : { isLink: false, previous: undefined }
-      return jwtWithExistenceCheck(params, previous, isLink)
+      if (params.user && params.account && (await oauthLoginBlockedBySessionCookie())) return null
+      return jwtWithExistenceCheck(params)
     },
     // Compone la sesión de auth.config.ts y añade la antigüedad de la entrada,
     // que es lo que permite pedir una sesión reciente antes de borrar la cuenta.
