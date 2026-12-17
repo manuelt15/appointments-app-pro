@@ -186,6 +186,31 @@ describe('008: la vinculación comparte la validación de la sesión', () => {
       expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
     })
   })
+
+  it('alta nueva de una cuenta que ya no existe: no vincula aunque el alta sea de esta petición', async () => {
+    await privacyOAuthAttempt.run({ provider: 'github', state: 'state-borrada', proof: 'p' }, async () => {
+      const created = await adapter.createUser({ email: 'borrada@example.com' })
+      mocks.usersFindOne.mockResolvedValue(null)
+
+      await expect(adapter.linkAccount(account(created.id))).rejects.toThrow('A recent sign-in is required')
+    })
+    expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
+  })
+
+  it('el permiso de alta inicial caduca: pasados más de 60 s ya no vincula sin sesión', async () => {
+    await privacyOAuthAttempt.run({ provider: 'github', state: 'state-tarde', proof: 'p' }, async () => {
+      const created = await adapter.createUser({ email: 'tarde@example.com' })
+      const later = Date.now() + 61 * 1000
+      vi.useFakeTimers()
+      vi.setSystemTime(later)
+      try {
+        await expect(adapter.linkAccount(account(created.id))).rejects.toThrow('A recent sign-in is required')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+    expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
+  })
 })
 
 describe('008: login OAuth con cualquier cookie de sesión presente = sin sesión (fail closed)', () => {
@@ -212,7 +237,6 @@ describe('008: login OAuth con cualquier cookie de sesión presente = sin sesió
     ['fragmentada', `${SECURE_NAME}.0=a; ${SECURE_NAME}.1=b`],
     ['repetida', `${PLAIN_NAME}=uno; ${PLAIN_NAME}=dos`],
     ['ilegible', `${PLAIN_NAME}=%%%basura`],
-    ['vacía', `${PLAIN_NAME}=`],
     ['segura y normal a la vez', `${SECURE_NAME}=a; ${PLAIN_NAME}=b`],
   ])('con la cookie de sesión %s devuelve null', async (_nombre, header) => {
     mocks.cookieHeader = `a=1; ${header}; b=2`
@@ -220,7 +244,13 @@ describe('008: login OAuth con cualquier cookie de sesión presente = sin sesió
     expect(await oauthLogin()).toBeNull()
   })
 
-  it('con una cookie REAL válida del mismo usuario devuelve null: no conserva sid ni authAt', async () => {
+  it('con una cookie de sesión VACÍA (lo que deja un borrado) y nada más: login normal', async () => {
+    mocks.cookieHeader = `${SECURE_NAME}=; ${PLAIN_NAME}.0=`
+
+    expect(await oauthLogin()).toMatchObject({ id: USER, sid: expect.any(String) })
+  })
+
+  it('con una cookie real válida del mismo usuario devuelve null: no conserva sid ni authAt', async () => {
     mocks.cookieHeader = await cookieFor(SECURE_NAME, { id: USER, sid: 'sid-viva', authAt: Date.now() - 2 * MINUTE })
 
     expect(await oauthLogin()).toBeNull()
@@ -249,7 +279,7 @@ describe('008: login OAuth con cualquier cookie de sesión presente = sin sesió
       ['__Host-authjs.session-token', PLAIN_NAME, `${SECURE_NAME}.0`, `${SECURE_NAME}.1`].sort(),
     )
     for (const c of cleared) {
-      expect(c).toMatchObject({ value: '', path: '/', maxAge: 0 })
+      expect(c).toMatchObject({ value: '', path: '/', maxAge: 0, httpOnly: true, sameSite: 'lax' })
       expect(c.expires.getTime()).toBe(0)
       expect(c.secure).toBe(c.name.startsWith('__'))
     }

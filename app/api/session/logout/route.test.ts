@@ -49,7 +49,21 @@ describe('POST /api/session/logout: revoca todas las cookies de sesión de la pe
     const response = await POST(request({ cookie: `${SECURE_NAME}=${await sealed(SECURE_NAME, 'sid-1')}` }))
 
     expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
     expect(revokedSids()).toEqual(['sid-1'])
+  })
+
+  it('sin AUTH_SECRET usa NEXTAUTH_SECRET para descifrar y revocar la cookie', async () => {
+    delete process.env.AUTH_SECRET
+    process.env.NEXTAUTH_SECRET = SECRET
+    try {
+      const response = await POST(request({ cookie: `${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-legacy')}` }))
+
+      expect(response.status).toBe(200)
+      expect(revokedSids()).toEqual(['sid-legacy'])
+    } finally {
+      delete process.env.NEXTAUTH_SECRET
+    }
   })
 
   it('con la cookie segura y la normal de sesiones distintas, revoca las dos', async () => {
@@ -101,6 +115,7 @@ describe('POST /api/session/logout: revoca todas las cookies de sesión de la pe
       `${SECURE_NAME}=basura`,
       `${PLAIN_NAME}=${otraFirma}`,
       `${PLAIN_NAME}.0=${await sealed(PLAIN_NAME, '', { sid: undefined })}`,
+      `${PLAIN_NAME}=${await sealed(PLAIN_NAME, '')}`,
       `${PLAIN_NAME}=${await sealed(PLAIN_NAME, 'sid-bueno')}`,
     ].join('; ')
 
