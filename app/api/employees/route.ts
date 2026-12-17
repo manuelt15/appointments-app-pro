@@ -9,6 +9,7 @@ import { connectDB } from '@/lib/mongodb/client'
 import { Employee } from '@/lib/mongodb/models/Employee'
 import { isCalendarDate } from '@/lib/shifts/calendar-date'
 import { employeeEmail, employeeName } from '@/lib/employees/fields'
+import { planningEmployees } from '@/lib/employees/planning'
 
 const calendarDate = z.string().refine(isCalendarDate, 'Expected a YYYY-MM-DD date')
 
@@ -27,7 +28,8 @@ export async function GET(request: NextRequest) {
 
   await connectDB()
   const employees = await Employee.find({ businessId: auth.businessId, isActive: true }).lean()
-  return apiSuccess(employees)
+  const body = auth.authType === 'api_key' ? planningEmployees(employees) : employees
+  return apiSuccess(body)
 }
 
 export async function POST(request: NextRequest) {

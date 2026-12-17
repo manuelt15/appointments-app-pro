@@ -12,6 +12,7 @@ import { Employee, buildEmployeeAnonymization } from '@/lib/mongodb/models/Emplo
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { isCalendarDate } from '@/lib/shifts/calendar-date'
 import { employeeEmail, employeeName } from '@/lib/employees/fields'
+import { planningEmployee } from '@/lib/employees/planning'
 
 const calendarDate = z.string().refine(isCalendarDate, 'Expected a YYYY-MM-DD date')
 
@@ -45,7 +46,9 @@ export async function GET(request: NextRequest, ctx: RouteContext<'/api/employee
   await connectDB()
   const employee = await Employee.findOne({ _id: employeeId, businessId: auth.businessId }).lean()
   if (!employee) return apiError(t(locale, 'shifts.error.notFound'), 404)
-  return apiSuccess(employee)
+  // Mismo criterio que el listado y que los turnos: la clave de API planifica
+  // sin leer los datos personales de la ficha.
+  return apiSuccess(auth.authType === 'api_key' ? planningEmployee(employee) : employee)
 }
 
 export async function PUT(request: NextRequest, ctx: RouteContext<'/api/employees/[id]'>) {

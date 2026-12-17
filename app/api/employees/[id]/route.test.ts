@@ -113,6 +113,59 @@ describe('app/api/employees/[id] con el id de la URL en mayusculas', () => {
     expect(employeeFindOne).toHaveBeenCalledWith({ _id: LOWER_ID, businessId: 'b1' })
   })
 
+  it('GET con clave de API devuelve solo los campos de planificacion', async () => {
+    vi.mocked(resolveAuth).mockResolvedValue({ businessId: 'b1', authType: 'api_key' })
+    const row = {
+      ...employeeRow(),
+      _id: LOWER_ID,
+      email: 'ana@example.com',
+      phone: '600000000',
+      birthday: '1990-05-04',
+      startDate: '2024-01-15',
+      color: '#6366f1',
+      anonymizedAt: null,
+    }
+    employeeFindOne.mockImplementation(() => query({ ...row, lean: () => Promise.resolve(row) }))
+
+    const response = await GET(request('GET'), context(UPPER_ID))
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.data).toEqual({
+      _id: LOWER_ID,
+      fullName: 'Ana',
+      color: '#6366f1',
+      isActive: true,
+    })
+    const raw = JSON.stringify(body)
+    expect(raw).not.toContain('ana@example.com')
+    expect(raw).not.toContain('600000000')
+    expect(raw).not.toContain('1990-05-04')
+    expect(raw).not.toContain('2024-01-15')
+  })
+
+  it('GET con sesion sigue devolviendo la ficha completa', async () => {
+    const row = {
+      ...employeeRow(),
+      email: 'ana@example.com',
+      phone: '600000000',
+      birthday: '1990-05-04',
+      startDate: '2024-01-15',
+      color: '#6366f1',
+      anonymizedAt: null,
+    }
+    employeeFindOne.mockImplementation(() => query({ ...row, lean: () => Promise.resolve(row) }))
+
+    const body = await (await GET(request('GET'), context(UPPER_ID))).json()
+
+    expect(body.data).toMatchObject({
+      email: 'ana@example.com',
+      phone: '600000000',
+      birthday: '1990-05-04',
+      startDate: '2024-01-15',
+    })
+  })
+
   it('PUT actualiza al mismo empleado con el id canonico', async () => {
     const response = await PUT(request('PUT', { fullName: 'Ana' }), context(UPPER_ID))
 
