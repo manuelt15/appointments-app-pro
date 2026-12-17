@@ -1,13 +1,21 @@
 # Pendientes — Shift App
 
 - **Auditoría del 2026-12-17: un límite declarado y un riesgo aceptado (anotado el 2026-12-17).**
-  (1) El limitador de `lib/security/rate-limit.ts` (010) vive en memoria del proceso: el contador se
-  pierde al desplegar o reiniciar y cada instancia cuenta lo suyo. 60 peticiones por IP y ruta en
-  10 minutos, solo para el inicio de sesión (`POST /api/auth/signin/...`) y el POST de
-  `/api/privacy-consent`. El GET del ticket, el cierre de sesión, la sesión, el csrf y el callback
-  OAuth no se limitan a propósito: una IP compartida no debe dejar a nadie sin entrar ni sin salir.
-  Upstash o Redis es una decisión aparte. Si se pone otro proxy delante de Vercel hay que
-  revisar de dónde sale la IP (`x-real-ip`, si no el último salto de `x-forwarded-for`).
+  (1) Limitador de `lib/security/rate-limit.ts` (010). **Qué garantiza:** una defensa local contra
+  volumen, no un cupo fiable. Vive en memoria del proceso: el contador se pierde al desplegar o
+  reiniciar y cada instancia cuenta lo suyo. 60 peticiones por IP y ruta en 10 minutos. En
+  `POST /api/privacy-consent` solo gastan cupo las peticiones válidas (origen, content-type,
+  cuerpo y ticket comprobados; el cupo se consume justo antes de `signIn`): las inválidas no
+  gastan. En `POST /api/auth/signin/...` cuenta toda petición, porque comprobar el csrf de
+  Auth.js antes del handler exigiría reimplementar su cookie y su hash; la interfaz de la app no
+  usa esa ruta (el inicio real pasa por `/api/privacy-consent`). El GET del ticket, el cierre de
+  sesión, la sesión, el csrf y el callback OAuth no se limitan a propósito. **Riesgo residual,
+  decisión de Manuel el 17/12/2026:** «Contar solo las peticiones válidas (después de comprobar
+  origen, formato y permiso) y aceptar que una IP con muchísimo tráfico legítimo podría llegar al
+  límite.» Una IP compartida (NAT) con mucho tráfico legítimo puede recibir 429 en el POST hasta
+  que pase la ventana. Upstash o Redis es una decisión aparte. Si se pone otro proxy delante de
+  Vercel hay que revisar de dónde sale la IP (`x-real-ip`, si no el último salto de
+  `x-forwarded-for`).
   (2) `appointments-app-pro-2026-12-17-009` (el ticket no acredita que se mostró el aviso): **riesgo
   aceptado por Manuel el 17/12/2026** («Para 009, aceptamos el riesgo como está.»). El servidor no
   puede saber qué pintó el cliente. Si se retoma: cookie de `proxy.ts` al servir `/login` y
