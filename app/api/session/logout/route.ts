@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { decode } from 'next-auth/jwt'
 import { apiError } from '@/lib/api/response'
-import { listSessionCookies } from '@/lib/auth/session-cookie'
+import { listSessionCookies, sessionStoreValues } from '@/lib/auth/session-cookie'
 import { revokeSession } from '@/lib/auth/revoked-sessions'
 
 /**
@@ -25,7 +25,11 @@ export async function POST(request: NextRequest) {
 
   const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET
   const tokens = new Map<string, Record<string, unknown>>()
-  for (const { name, value } of listSessionCookies(request.headers.get('cookie') ?? '')) {
+  const header = request.headers.get('cookie') ?? ''
+  // Cada cookie por separado Y la reconstrucción exacta de `SessionStore` por
+  // prefijo (la que Auth.js entrega a `decode`; ver `sessionStoreValues`): si
+  // alguna descifra a un token con `sid`, se revoca también.
+  for (const { name, value } of [...listSessionCookies(header), ...sessionStoreValues(header)]) {
     try {
       const token = await decode({ token: value, secret: secret as string, salt: name })
       if (token && typeof token.sid === 'string' && token.sid.length > 0) tokens.set(token.sid, token)

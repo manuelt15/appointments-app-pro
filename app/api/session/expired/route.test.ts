@@ -105,4 +105,14 @@ describe('GET /api/session/expired', () => {
 
     expect(response.headers.getSetCookie()[0]).not.toMatch(/;\s*Secure/i)
   })
+
+  it('borra también los nombres que Auth.js lee por prefijo (sufijo raro, fragmento no numérico)', async () => {
+    mocks.auth.mockResolvedValue(null)
+
+    const response = await GET(request('__Secure-authjs.session-tokenX=a; authjs.session-token.abc=b; otra=c'))
+
+    const cleared = response.headers.getSetCookie()
+    expect(cleared.map((v) => v.split('=')[0]).sort()).toEqual(['__Secure-authjs.session-tokenX', 'authjs.session-token.abc'])
+    expect(cleared.find((v) => v.startsWith('__Secure-'))).toMatch(/;\s*Secure/i)
+  })
 })

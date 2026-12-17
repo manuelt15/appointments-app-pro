@@ -21,6 +21,20 @@ export interface SessionCookie {
   value: string
 }
 
+/**
+ * Regla de Auth.js, no la canónica: `SessionStore` toma TODA cookie con valor
+ * no vacío cuyo nombre EMPIECE por el nombre activo
+ * (`@auth/core/lib/utils/cookie.js:128–133`: `name.startsWith(sessionCookiePrefix) || !value`),
+ * así que `authjs.session-tokenX` o `authjs.session-token.abc` también cuentan.
+ */
+export const SESSION_COOKIE_PREFIXES = [
+  '__Secure-authjs.session-token',
+  '__Host-authjs.session-token',
+  'authjs.session-token',
+] as const
+
+const startsWithSessionPrefix = (name: string) => SESSION_COOKIE_PREFIXES.some((p) => name.startsWith(p))
+
 const SESSION_COOKIE = /^((?:__Secure-|__Host-)?authjs\.session-token)(?:\.(\d+))?$/
 
 function decodeValue(raw: string): string {
@@ -90,13 +104,52 @@ export function listSessionCookies(cookieHeader: string): SessionCookie[] {
   return out
 }
 
-/** Los nombres crudos de cookie de sesión presentes (con índice de fragmento), una vez cada uno. */
+/**
+ * ¿Hay alguna cookie de sesión según la regla de Auth.js? Cualquier cookie con
+ * valor NO vacío cuyo nombre empiece por uno de los prefijos. Es la guarda del
+ * login OAuth.
+ */
+export function hasSessionCookie(cookieHeader: string): boolean {
+  return pairs(cookieHeader).some(({ name, value }) => startsWithSessionPrefix(name) && value !== '')
+}
+
+/** Los nombres crudos que empiezan por un prefijo de sesión (vacíos o no), una vez cada uno: lo que hay que borrar. */
 export function sessionCookieNames(cookieHeader: string): string[] {
   const names = new Set<string>()
   for (const { name } of pairs(cookieHeader)) {
-    if (SESSION_COOKIE.test(name)) names.add(name)
+    if (startsWithSessionPrefix(name)) names.add(name)
   }
   return [...names]
+}
+
+/** `parse` de Auth.js: gana la PRIMERA aparición de un nombre (`@auth/core/lib/vendored/cookie.js:94–105`). */
+function firstWins(cookieHeader: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const { name, value } of pairs(cookieHeader)) {
+    if (out[name] === undefined) out[name] = value
+  }
+  return out
+}
+
+/**
+ * Reconstruye, para cada prefijo, el valor EXACTO que `SessionStore` de Auth.js
+ * entregaría a `jwt.decode`: cookies con valor no vacío cuyo nombre empieza por
+ * el prefijo (constructor, `@auth/core/lib/utils/cookie.js:128–133`), ordenadas
+ * por `parseInt(último segmento tras '.' || "0")` y concatenadas (getter `value`,
+ * `cookie.js:139–147`). Cubre nombres con sufijos raros y mezclas de base y
+ * fragmentos que `listSessionCookies` no ve. Devuelve solo los prefijos con valor.
+ */
+export function sessionStoreValues(cookieHeader: string): SessionCookie[] {
+  const cookies = firstWins(cookieHeader)
+  const out: SessionCookie[] = []
+  for (const name of SESSION_COOKIE_PREFIXES) {
+    const chunks = Object.entries(cookies).filter(([n, v]) => n.startsWith(name) && v)
+    if (chunks.length === 0) continue
+    // `sort` estable, igual que el de Auth.js sobre las claves en orden de inserción.
+    chunks.sort(([a], [b]) => parseInt(a.split('.').pop() || '0') - parseInt(b.split('.').pop() || '0'))
+    out.push({ name, value: chunks.map(([, v]) => v).join('') })
+  }
+  return out
 }
 
 /**
@@ -129,7 +182,7 @@ export function sessionCookieClearing(name: string) {
  * Aquí se reescribe cada `Set-Cookie` de una cookie de sesión VACÍA para que
  * caduque de verdad. Una cookie de sesión con valor no se toca.
  */
-const EMPTY_SESSION_COOKIE = /^((?:__Secure-|__Host-)?authjs\.session-token(?:\.\d+)?)=;/
+const EMPTY_SESSION_COOKIE = /^((?:__Secure-|__Host-)?authjs\.session-token[^=;\s]*)=;/
 
 export function withExpiredSessionCookies(response: Response): Response {
   const lines = response.headers.getSetCookie()

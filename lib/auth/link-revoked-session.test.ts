@@ -237,6 +237,9 @@ describe('008: login OAuth con cualquier cookie de sesión presente = sin sesió
     ['fragmentada', `${SECURE_NAME}.0=a; ${SECURE_NAME}.1=b`],
     ['repetida', `${PLAIN_NAME}=uno; ${PLAIN_NAME}=dos`],
     ['ilegible', `${PLAIN_NAME}=%%%basura`],
+    ['con sufijo raro', `${PLAIN_NAME}X=algo`],
+    ['fragmento no numérico', `${SECURE_NAME}.abc=algo`],
+    ['base y fragmentos mezclados', `${PLAIN_NAME}=a; ${PLAIN_NAME}.0=b`],
     ['segura y normal a la vez', `${SECURE_NAME}=a; ${PLAIN_NAME}=b`],
   ])('con la cookie de sesión %s devuelve null', async (_nombre, header) => {
     mocks.cookieHeader = `a=1; ${header}; b=2`
