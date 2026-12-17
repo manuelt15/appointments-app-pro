@@ -151,10 +151,13 @@ export async function PUT(request: NextRequest, ctx: RouteContext<'/api/shifts/[
         await Shift.db.db!.collection(SHIFT_RECORDS_COLLECTION).updateOne(
           { shiftId: recordId },
           {
+            // La copia es el registro de jornada de quien trabajo el turno: si
+            // se reasigna a otra persona, el empleado de la copia es el
+            // original (canonicalizado), no el nuevo, igual que sus horas.
             $setOnInsert: {
               shiftId: recordId,
               businessId: auth.businessId,
-              employeeId: canonicalId,
+              employeeId: canonicalEmployeeId(current.employeeId),
               startTime: new Date(current.startTime),
               endTime: new Date(current.endTime),
               closedAt: new Date(),

@@ -389,6 +389,37 @@ describe('registro de jornada: no se borra a mano y cada correccion deja la vers
     expect(record.$setOnInsert.shiftId).toBe(LOWER_ID)
   })
 
+  it('PUT de un turno cerrado reasignado congela la copia con el empleado original y sus horas', async () => {
+    const NEW_ID = '507f1f77bcf86cd799439012'
+    arm(PAST)
+    employeeFindOne.mockImplementationOnce(() => query({ _id: { toString: () => NEW_ID } }))
+    recordsUpdateOne.mockClear()
+
+    const response = await PUT(
+      putBody({
+        employeeId: NEW_ID,
+        endTime: '2026-01-10T18:00:00.000Z',
+        reason: 'se reasigna a otra persona',
+      }),
+      context,
+    )
+
+    expect(response.status).toBe(200)
+    const update = shiftFindOneAndUpdate.mock.calls[0][1] as { $set: Record<string, unknown> }
+    // El turno vivo pasa al empleado nuevo...
+    expect(update.$set.employeeId).toBe(NEW_ID)
+    // ...pero la copia cerrada es el registro de jornada de quien lo trabajo:
+    // empleado original canonicalizado, no el nuevo, y sus horas originales.
+    expect(recordsUpdateOne).toHaveBeenCalledTimes(1)
+    const [, record] = recordsUpdateOne.mock.calls[0] as unknown as [
+      unknown,
+      { $setOnInsert: { employeeId: string; startTime: Date; endTime: Date } },
+    ]
+    expect(record.$setOnInsert.employeeId).toBe(LOWER_ID)
+    expect(record.$setOnInsert.startTime).toEqual(PAST.startTime)
+    expect(record.$setOnInsert.endTime).toEqual(PAST.endTime)
+  })
+
   it('PUT de un turno que aun no ha terminado si puede mover la hora de fin', async () => {
     arm(OPEN)
     const later = new Date(OPEN.endTime.getTime() + 60 * 60 * 1000).toISOString()
