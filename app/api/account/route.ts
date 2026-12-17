@@ -9,7 +9,7 @@ import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { userAccountState } from '@/lib/account/user-record'
 import { hasRecentAuthentication } from '@/lib/auth/session-user'
-import { markDeletionStarted, purgeAccountRecords, businessClaim, PENDING_DELETIONS_QUERY } from '@/lib/account/deletion'
+import { markDeletionStarted, purgeAccountRecords, businessClaim, businessPointer, PENDING_DELETIONS_QUERY } from '@/lib/account/deletion'
 import { matchesBusinessName } from '@/lib/account/confirmation'
 
 interface OwnerBusiness {
@@ -88,7 +88,6 @@ export async function DELETE(request: NextRequest) {
   // alta concurrente gana, no se permite borrar un negocio sin confirmar su nombre.
   const account = await userAccountState(userId)
   const business = await Business.findOne({ ownerId: userId }).lean<OwnerBusiness>()
-
   // Sin negocio no hay nombre que comparar: o se borró a mano, o un intento
   // anterior se quedó a medias entre el negocio y la cuenta. Pedir `confirmName`
   // aquí dejaría una cuenta viva y una sesión válida que ya no se puede borrar
@@ -117,8 +116,8 @@ export async function DELETE(request: NextRequest) {
     // El documento del negocio ya no está. La cuenta guarda su identificador
     // (`users.businessId`, escrito al crear el negocio): sin él, empleados,
     // turnos, candados y claves se quedaban colgando y las claves seguían
-    // autenticando.
-    businessId = account?.businessId ?? null
+    // autenticando. Ausente, `null` y `''` son la misma cosa: sin puntero.
+    businessId = businessPointer(account?.businessId)
   }
 
   // Primero se corta el acceso, sin borrar la identidad: la marca hace que la

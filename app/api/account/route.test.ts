@@ -266,10 +266,34 @@ describe('DELETE /api/account', () => {
     const response = await DELETE(deleteRequest({}))
     expect(await response.json()).toMatchObject({ success: true })
     const [guard] = mocks.usersUpdateOne.mock.calls[0]
-    expect(guard.businessId).toEqual({ $exists: false })
+    expect(guard.businessId).toEqual({ $in: [null, ''] })
     expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId: new ObjectId(OWNER) })
     expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
     expect(mocks.businessDeleteOne).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['ausente', {}],
+    ['null', { businessId: null }],
+    ['cadena vacía', { businessId: '' }],
+  ])('trata businessId %s como sin puntero: marca, borra accesos e identidad y responde 200', async (_label, accountRow) => {
+    findOneReturns(null)
+    mocks.usersFindOne.mockResolvedValue(accountRow)
+
+    const response = await DELETE(deleteRequest({}))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      success: true,
+      data: { employees: 0, shifts: 0, apiKeys: 0 },
+    })
+    const [filter] = mocks.usersUpdateOne.mock.calls[0]
+    expect(filter.businessId).toEqual({ $in: [null, ''] })
+    expect(mocks.accountsDeleteMany).toHaveBeenCalledWith({ userId: new ObjectId(OWNER) })
+    expect(mocks.sessionsDeleteMany).toHaveBeenCalledWith({ userId: new ObjectId(OWNER) })
+    expect(mocks.usersDeleteOne).toHaveBeenCalledWith({ _id: new ObjectId(OWNER) })
+    expect(mocks.employeeDeleteMany).not.toHaveBeenCalled()
+    expect(mocks.apiKeyDeleteMany).not.toHaveBeenCalled()
   })
 
   it('con el negocio borrado a mano y sin businessId anotado termina la supresión', async () => {

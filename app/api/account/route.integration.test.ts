@@ -445,6 +445,29 @@ suite('app/api/account contra Mongo', () => {
     expect(await Shift.countDocuments({ businessId: mine._id.toString() })).toBe(3)
   })
 
+  it.each([
+    ['null', null],
+    ['cadena vacía', ''],
+  ])('sin negocio con businessId explícito %s la marca y la ruta lo tratan como sin puntero', async (_label, pointer) => {
+    // `$exists:false` no casa con un campo explícitamente `null` ni `''`: la
+    // marca tiene que reconocer las tres formas con el mismo filtro.
+    const { mine } = await seed()
+    await signIn(OWNER_ID)
+    await db.collection('businesses').deleteOne({ _id: new ObjectId(mine._id.toHexString()) })
+    await db.collection('users').updateOne(
+      { _id: new ObjectId(OWNER_ID) },
+      { $set: { businessId: pointer } },
+    )
+
+    const response = await removeAccount(deleteRequest(''))
+
+    expect(response.status).toBe(200)
+    expect(await db.collection('users').countDocuments({ _id: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await db.collection('accounts').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await db.collection('sessions').countDocuments({ userId: new ObjectId(OWNER_ID) })).toBe(0)
+    expect(await Employee.countDocuments({ businessId: mine._id.toString() })).toBe(2)
+  })
+
   it('la identidad se borra después del segundo barrido: hasta ahí, la marca sigue viva', async () => {
     const { mine } = await seed()
     await signIn(OWNER_ID)
