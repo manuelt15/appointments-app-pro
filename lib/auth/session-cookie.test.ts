@@ -234,4 +234,21 @@ describe('rawSessionValues: el valor efectivo de Auth.js, no una imitación', ()
     expect(await sessionCookiePresent('a=1; otra=2')).toBe(false)
     expect(await sessionCookiePresent(`${PLAIN}=; ${SECURE}.0=`)).toBe(false)
   })
+
+  it('no devuelve entradas vacías: ni nombres ausentes ni cookies borradas', async () => {
+    expect(await rawSessionValues('')).toEqual([])
+    expect(await rawSessionValues('a=1; otra=2')).toEqual([])
+    expect(await rawSessionValues(`${PLAIN}=; ${SECURE}.0=; ${PLAIN}X=`)).toEqual([])
+  })
+
+  it('la unión también cubre una cookie vacía seguida de la misma con valor (Auth.js se queda con la primera)', async () => {
+    expect(hasSessionCookie(`${PLAIN}=; ${PLAIN}=valor`)).toBe(true)
+    expect(await rawSessionValues(`${PLAIN}=; ${PLAIN}=valor`)).toEqual([])
+    expect(await sessionCookiePresent(`${PLAIN}=; ${PLAIN}=valor`)).toBe(true)
+  })
+
+  it('si Auth.js no puede leer la cabecera (valor fuera de Latin-1), la guarda falla en cerrado', async () => {
+    expect(hasSessionCookie('x=\u0100')).toBe(false)
+    expect(await sessionCookiePresent('x=\u0100')).toBe(true)
+  })
 })
