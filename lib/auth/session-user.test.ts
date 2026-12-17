@@ -104,9 +104,9 @@ describe('antigüedad de la sesión', () => {
   it('conserva el sello de la misma sesión en una continuación OAuth', async () => {
     const id = '65a1b2c3d4e5f6071829ab01'
     const authAt = Date.now() - 5 * 60 * 1000
-    const previous = { id, authAt }
+    const previous = { id, authAt, sid: 'sid-previo' }
     expect(await jwtWithExistenceCheck(params({}, { user: { id }, account: { provider: 'google' } }), previous))
-      .toMatchObject({ id, authAt })
+      .toMatchObject({ id, authAt, sid: 'sid-previo' })
   })
 
   it('no vuelve a sellar el token en cada petición: la antigüedad no se reinicia', async () => {

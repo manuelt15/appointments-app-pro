@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label'
 import { LoadingState } from '@/components/ui/loading-state'
 import { matchesBusinessName } from '@/lib/account/confirmation'
 import { useLocale } from '@/lib/i18n/client'
+import { useSessionSignOut } from '@/lib/auth/use-session-sign-out'
 
 export type AccountSummary = {
   /** `null` cuando la cuenta no tiene negocio: no hay nombre que confirmar. */
@@ -245,6 +246,10 @@ export function DeleteAccountSection({ returnTo = '/settings' }: { returnTo?: '/
   const [reauth, setReauth] = useState(false)
   const [pending, setPending] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  // Volver a entrar es una salida de sesión VIVA: pasa por la revocación
+  // confirmada. Los `signOut` de más abajo (tras marcar o borrar la cuenta) no:
+  // ahí la identidad ya está invalidada y basta el directo.
+  const { signOutConfirmed, signingOut } = useSessionSignOut()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -322,7 +327,9 @@ export function DeleteAccountSection({ returnTo = '/settings' }: { returnTo?: '/
   // a quien ya tiene sesión y, sin cerrarla, /login nunca pediría la contraseña.
   // Al entrar, se vuelve a la pantalla desde la que se pidió la supresión.
   function reauthenticate() {
-    void signOut({ callbackUrl: `/login?callbackUrl=${returnTo}` })
+    void signOutConfirmed({ callbackUrl: `/login?callbackUrl=${returnTo}` }).then((result) => {
+      if (result === 'failed') setError(t('nav.signOutFailed'))
+    })
   }
 
   return (
@@ -375,7 +382,7 @@ export function DeleteAccountSection({ returnTo = '/settings' }: { returnTo?: '/
             onConfirmNameChange={setConfirmName}
             onCancel={() => setOpen(false)}
             onConfirm={deleteAccount}
-            deleting={deleting}
+            deleting={deleting || signingOut}
             error={error}
             reauth={reauth}
             onReauth={reauthenticate}

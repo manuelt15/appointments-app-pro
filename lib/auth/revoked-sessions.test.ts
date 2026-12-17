@@ -174,15 +174,45 @@ describe('008: tokens anteriores y sid solo al iniciar sesión', () => {
     expect(a.authAt as number).toBeGreaterThanOrEqual(before)
   })
 
-  it('la continuación OAuth conserva el inicio y estrena sid', async () => {
+  it('la continuación OAuth (vínculo) conserva el MISMO sid y el mismo inicio', async () => {
     const authAt = now() - 5 * 60 * 1000
     const token = (await sessionUser.jwtWithExistenceCheck(
+      params({}, { user: { id: USER }, account: { provider: 'google' } }),
+      { id: USER, authAt, sid: 'sid-previo' },
+    )) as Record<string, unknown>
+
+    expect(token.authAt).toBe(authAt)
+    expect(token.sid).toBe('sid-previo')
+  })
+
+  it('un inicio de sesión real (sin sesión previa del mismo usuario) estrena sid', async () => {
+    const authAt = now() - 5 * 60 * 1000
+    const otroUsuario = (await sessionUser.jwtWithExistenceCheck(
+      params({}, { user: { id: USER }, account: { provider: 'google' } }),
+      { id: 'otro', authAt, sid: 'sid-de-otro' },
+    )) as Record<string, unknown>
+    const sinSid = (await sessionUser.jwtWithExistenceCheck(
       params({}, { user: { id: USER }, account: { provider: 'google' } }),
       { id: USER, authAt },
     )) as Record<string, unknown>
 
-    expect(token.authAt).toBe(authAt)
-    expect(typeof token.sid).toBe('string')
+    expect(otroUsuario.sid).not.toBe('sid-de-otro')
+    expect(sinSid.sid).toEqual(expect.any(String))
+    expect(otroUsuario.authAt).not.toBe(authAt)
+  })
+
+  it('caso del CISO: copia de la cookie anterior al vínculo, logout de la sesión continuada: la copia queda rechazada', async () => {
+    const original = live('sid-original')
+    // Vínculo OAuth: Auth.js pasa `user` al callback y la sesión sigue siendo la misma.
+    const continuada = (await sessionUser.jwtWithExistenceCheck(
+      params({}, { user: { id: USER }, account: { provider: 'github' } }),
+      { id: USER, authAt: original.authAt, sid: original.sid },
+    )) as Record<string, unknown>
+
+    await revoked.revokeSession(continuada)
+
+    expect(await sessionUser.jwtWithExistenceCheck(params({ ...original }))).toBeNull()
+    expect(await sessionUser.jwtWithExistenceCheck(params({ ...continuada }))).toBeNull()
   })
 })
 

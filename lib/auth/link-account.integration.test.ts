@@ -79,6 +79,17 @@ vi.mock('next-auth', async (importOriginal) => {
 
 import { emptyTestDatabase } from '@/lib/mongodb/test-database'
 
+// El callback `jwt` lee la cookie vigente (`next/headers`) para conservar `sid` y
+// `authAt` en un vínculo: fuera de una petición no hay cookie, así que se
+// sustituye por el token que corresponde a la sesión de prueba.
+vi.mock('next/headers', () => ({ cookies: async () => ({ toString: () => '' }) }))
+vi.mock('@/lib/auth/session-cookie', () => ({
+  readSessionToken: async () =>
+    current.session
+      ? { id: current.session.user.id, authAt: current.session.user.authAt, sid: 'sid-integracion' }
+      : null,
+}))
+
 const suite = config.throwaway ? describe : describe.skip
 
 const USER_ID = '65a1b2c3d4e5f6071829ac11'
@@ -154,6 +165,7 @@ suite('vinculación de una cuenta OAuth contra Mongo', () => {
     })
     expect(token?.id).toBe(USER_ID)
     expect(token?.authAt).toBe(authAt)
+    expect((token as { sid?: string } | null)?.sid).toBe('sid-integracion')
   })
 
   it('sin sesión previa y sin alta nueva en la petición, no vincula (cookie revocada o ausente)', async () => {

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   innerLinkAccount: vi.fn(),
   usersFindOne: vi.fn(),
   revokedFindOne: vi.fn(),
+  getToken: vi.fn(),
 }))
 
 vi.mock('next-auth', () => ({
@@ -38,6 +39,9 @@ vi.mock('@/lib/legal/oauth-consent', () => ({
   consumePrivacyConsent: async () => ({ privacyAcceptedAt: new Date() }),
   enforcePrivacyAtSignUp: vi.fn(),
 }))
+// El jwt de auth.ts lee la cookie vigente para distinguir vínculo de inicio real.
+vi.mock('next/headers', () => ({ cookies: async () => ({ toString: () => 'authjs.session-token=x' }) }))
+vi.mock('next-auth/jwt', () => ({ getToken: mocks.getToken }))
 vi.mock('@/lib/mongodb/client', () => ({
   connectMongoClient: Promise.resolve({}),
   clientPromise: Promise.resolve({
@@ -54,6 +58,7 @@ const USER = '65a1b2c3d4e5f6071829ab01'
 const OTHER = '65a1b2c3d4e5f6071829ab02'
 const MINUTE = 60 * 1000
 const DAY = 24 * 60 * MINUTE
+let privacyOAuthAttempt!: typeof import('@/lib/legal/privacy-consent').privacyOAuthAttempt
 const account = (userId: string) => ({ userId, type: 'oauth', provider: 'github', providerAccountId: 'gh-1' })
 
 type Adapter = { createUser: (u: object) => Promise<{ id: string }>; linkAccount: (a: object) => Promise<unknown> }
@@ -67,6 +72,8 @@ beforeEach(async () => {
   mocks.revokedFindOne.mockResolvedValue(null)
   mocks.innerLinkAccount.mockResolvedValue({ linked: true })
   mocks.innerCreateUser.mockImplementation(async (u: object) => ({ ...u, id: OTHER }))
+  // Misma instancia del módulo (y de su AsyncLocalStorage) que verá auth.ts.
+  privacyOAuthAttempt = (await import('@/lib/legal/privacy-consent')).privacyOAuthAttempt
   await import('@/auth')
   adapter = mocks.config!.adapter
 })
@@ -120,13 +127,84 @@ describe('008: la vinculación comparte la validación de la sesión', () => {
     expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
   })
 
-  it('alta inicial: la cuenta creada en esta misma petición se vincula sin sesión previa, una sola vez', async () => {
-    const created = await adapter.createUser({ email: 'nueva@example.com' })
+  it('alta inicial: la cuenta creada en este intento se vincula sin sesión previa, una sola vez', async () => {
+    await privacyOAuthAttempt.run({ provider: 'github', state: 'state-1', proof: 'p' }, async () => {
+      const created = await adapter.createUser({ email: 'nueva@example.com' })
 
-    await expect(adapter.linkAccount(account(created.id))).resolves.toBeTruthy()
-    expect(mocks.innerLinkAccount).toHaveBeenCalledTimes(1)
-    // El permiso se gasta: no vale para vincular otra cuenta después.
-    await expect(adapter.linkAccount(account(created.id))).rejects.toThrow()
-    expect(mocks.innerLinkAccount).toHaveBeenCalledTimes(1)
+      await expect(adapter.linkAccount(account(created.id))).resolves.toBeTruthy()
+      expect(mocks.innerLinkAccount).toHaveBeenCalledTimes(1)
+      // El permiso se gasta: no vale para vincular otra cuenta después.
+      await expect(adapter.linkAccount(account(created.id))).rejects.toThrow()
+      expect(mocks.innerLinkAccount).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('la marca de alta no vale para otro proveedor ni para otro intento', async () => {
+    await privacyOAuthAttempt.run({ provider: 'github', state: 'state-1', proof: 'p' }, async () => {
+      await adapter.createUser({ email: 'nueva@example.com' })
+    })
+
+    // Mismo usuario creado, pero el vínculo llega con otro proveedor / otro state.
+    await privacyOAuthAttempt.run({ provider: 'google', state: 'state-1', proof: 'p' }, async () => {
+      await expect(adapter.linkAccount({ ...account(OTHER), provider: 'google' })).rejects.toThrow()
+    })
+    await privacyOAuthAttempt.run({ provider: 'github', state: 'state-2', proof: 'p' }, async () => {
+      await expect(adapter.linkAccount(account(OTHER))).rejects.toThrow()
+    })
+    // Y fuera de cualquier intento OAuth tampoco.
+    await expect(adapter.linkAccount(account(OTHER))).rejects.toThrow()
+    expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
+  })
+
+  it('el proveedor de la cuenta debe coincidir con el del intento aunque el usuario sea el creado', async () => {
+    await privacyOAuthAttempt.run({ provider: 'github', state: 'state-1', proof: 'p' }, async () => {
+      await adapter.createUser({ email: 'nueva@example.com' })
+
+      await expect(adapter.linkAccount({ ...account(OTHER), provider: 'google' })).rejects.toThrow()
+      expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('008: continuidad del vínculo OAuth en el callback jwt de auth.ts', () => {
+  it('con una sesión viva del mismo usuario, la continuación conserva sid y authAt de la cookie', async () => {
+    const authAt = Date.now() - 2 * MINUTE
+    mocks.cookie = { id: USER, sid: 'sid-A', authAt }
+    mocks.getToken.mockResolvedValue({ ...mocks.cookie })
+
+    const token = await mocks.config!.callbacks.jwt({
+      token: {},
+      user: { id: USER },
+      account: { provider: 'github' },
+    })
+
+    expect(token).toMatchObject({ id: USER, sid: 'sid-A', authAt })
+  })
+
+  it('sin sesión viva (cookie revocada) es un inicio real: sid y authAt nuevos', async () => {
+    mocks.cookie = { id: USER, sid: 'sid-revocada', authAt: Date.now() - 2 * MINUTE }
+    mocks.getToken.mockResolvedValue({ ...mocks.cookie })
+    mocks.revokedFindOne.mockResolvedValue({ _id: 'sid-revocada' })
+
+    const token = await mocks.config!.callbacks.jwt({
+      token: {},
+      user: { id: USER },
+      account: { provider: 'github' },
+    })
+
+    expect(token.sid).not.toBe('sid-revocada')
+  })
+
+  it('una cookie de OTRO usuario no se hereda', async () => {
+    mocks.cookie = { id: OTHER, sid: 'sid-otro', authAt: Date.now() - 2 * MINUTE }
+    mocks.getToken.mockResolvedValue({ ...mocks.cookie })
+
+    const token = await mocks.config!.callbacks.jwt({
+      token: {},
+      user: { id: USER },
+      account: { provider: 'github' },
+    })
+
+    expect(token.sid).not.toBe('sid-otro')
   })
 })

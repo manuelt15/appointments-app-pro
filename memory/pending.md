@@ -1,5 +1,7 @@
 # Pendientes — Shift App
 
+- **Rollback de 008 (revocación de sesiones, anotado el 2026-12-17).** Volver a una versión anterior a 008 reactiva los tokens ya revocados que no hayan caducado (hasta 30 días desde su inicio de sesión), porque esa versión ignora la colección `revokedsessions`. El plan es rotar `AUTH_SECRET` en Vercel, que invalida todas las cookies firmadas y cierra todas las sesiones; lo decide Manuel y no se ha hecho. Desplegar 008 también hace que cada usuario vuelva a iniciar sesión una vez (los tokens sin `sid` ya no valen).
+
 - **Auditoría AUTH del 2026-12-10: no integrar todavía.** [Handover](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-auth.md). Repetir `npm test` con el árbol MCP instalado y el build Turbopack con fuentes accesibles. Decisión de Manuel pendiente para `t_fca44dca` (proveedor de correo o retirar el alta por contraseña, con política para cuentas existentes).
 
 - **Revisar el icono en Vercel en el próximo despliegue (anotado el 2026-12-05).** El panel de

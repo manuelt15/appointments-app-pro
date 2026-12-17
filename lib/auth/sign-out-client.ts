@@ -15,8 +15,40 @@ export async function signOutWithRevocation(deps: {
     revoked = false
   }
   if (!revoked) return 'failed'
-  await deps.signOut()
+  // Si falla el segundo paso (navegación o limpieza del cliente) tampoco se
+  // propaga: el llamador recibe `failed` y el botón sigue usable.
+  try {
+    await deps.signOut()
+  } catch {
+    return 'failed'
+  }
   return 'signed-out'
+}
+
+/**
+ * Lógica común de todos los botones de cerrar sesión viva (Sidebar, cuenta
+ * huérfana, volver a entrar): marca «cerrando», revoca y sale, y si algo falla
+ * deja el botón usable y activa el aviso. Con éxito el botón se queda en
+ * «cerrando» porque el navegador está saliendo de la página.
+ */
+export async function runSignOut(deps: {
+  callbackUrl: string
+  revoke: () => Promise<boolean>
+  signOut: (callbackUrl: string) => Promise<unknown>
+  setSigningOut: (value: boolean) => void
+  setFailed: (value: boolean) => void
+}): Promise<'signed-out' | 'failed'> {
+  deps.setFailed(false)
+  deps.setSigningOut(true)
+  const result = await signOutWithRevocation({
+    revoke: deps.revoke,
+    signOut: () => deps.signOut(deps.callbackUrl),
+  })
+  if (result === 'failed') {
+    deps.setSigningOut(false)
+    deps.setFailed(true)
+  }
+  return result
 }
 
 /** `POST /api/session/logout` (mismo origen: el navegador envía `Origin`). */

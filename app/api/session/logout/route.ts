@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { getToken } from 'next-auth/jwt'
 import { apiError } from '@/lib/api/response'
+import { readSessionToken } from '@/lib/auth/session-cookie'
 import { revokeSession } from '@/lib/auth/revoked-sessions'
 
 /**
@@ -15,16 +15,7 @@ import { revokeSession } from '@/lib/auth/revoked-sessions'
 export async function POST(request: NextRequest) {
   if (request.headers.get('origin') !== request.nextUrl.origin) return apiError('Invalid origin', 403)
 
-  const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET
-  // Solo la cookie: nunca un `Authorization: Bearer` que la librería también
-  // aceptaría. Se prueba el nombre seguro (`__Secure-`, producción en https) y
-  // el normal, sin adivinar el esquema detrás de un proxy.
-  const req = { headers: new Headers({ cookie: request.headers.get('cookie') ?? '' }) }
-  let token = null
-  for (const secureCookie of [true, false]) {
-    token = await getToken({ req, secret, secureCookie })
-    if (token) break
-  }
+  const token = await readSessionToken(request.headers.get('cookie') ?? '')
 
   // Sin cookie legible no hay sesión que revocar (el cierre es idempotente).
   if (token) {

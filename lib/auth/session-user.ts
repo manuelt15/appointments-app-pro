@@ -61,22 +61,27 @@ export async function userStillExists(userId: string): Promise<boolean> {
  */
 export async function jwtWithExistenceCheck(
   { token, user, account }: JwtParams,
-  previousOAuthUser?: { id: string; authAt?: number },
+  previousOAuthUser?: { id: string; authAt?: number; sid?: string },
 ) {
   if (user) {
     token.id = user.id
-    // Identificador propio de ESTA sesión, sellado SOLO aquí, al iniciar
-    // sesión: una renovación nunca lo crea ni lo cambia, así que dos
-    // renovaciones concurrentes no pueden dar dos `sid` a la misma sesión. No se
-    // usa `jti`: Auth.js lo regenera cada vez que reescribe la cookie.
-    token.sid = randomUUID()
-    // Una vuelta OAuth sobre la misma cuenta puede ser una vinculación, no
-    // una autenticación nueva. Auth.js entrega `user` en los dos casos. El
-    // inicio es el de la sesión de la que se parte: vincular no alarga la vida.
-    token.authAt = previousOAuthUser && previousOAuthUser.id === user.id &&
-      typeof previousOAuthUser.authAt === 'number'
-      ? previousOAuthUser.authAt
-      : Date.now()
+    // Auth.js pasa `user` tanto en un inicio de sesión real como en la
+    // continuación de un VÍNCULO OAuth sobre la sesión viva. Si hay una sesión
+    // previa validada del mismo usuario (con sid y authAt), es una continuación:
+    // se conservan el MISMO `sid` y el mismo `authAt`, así revocar la sesión
+    // continuada revoca también cualquier copia de la cookie anterior al
+    // vínculo, y vincular no alarga la vida absoluta. Solo un inicio real
+    // estrena `sid`, y solo aquí: una renovación nunca lo crea ni lo cambia
+    // (dos renovaciones concurrentes no pueden dar dos `sid`). No se usa `jti`:
+    // Auth.js lo regenera cada vez que reescribe la cookie.
+    const continuation =
+      previousOAuthUser !== undefined &&
+      previousOAuthUser.id === user.id &&
+      typeof previousOAuthUser.authAt === 'number' &&
+      typeof previousOAuthUser.sid === 'string' &&
+      previousOAuthUser.sid.length > 0
+    token.sid = continuation ? previousOAuthUser.sid : randomUUID()
+    token.authAt = continuation ? previousOAuthUser.authAt : Date.now()
   }
   // Only present at sign-in; kept in the token so the UI can say how the user signed in.
   if (account) token.provider = account.provider
