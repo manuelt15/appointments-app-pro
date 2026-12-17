@@ -1,0 +1,33 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+import { AUTH_LIMIT, resetRateLimits } from '@/lib/security/rate-limit'
+
+const handlers = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }))
+vi.mock('@/auth', () => ({ handlers }))
+
+import { GET, POST } from './route'
+
+beforeEach(() => {
+  resetRateLimits()
+  handlers.GET.mockReset().mockResolvedValue(new Response('ok'))
+  handlers.POST.mockReset().mockResolvedValue(new Response('ok'))
+})
+
+const req = (method: string, ip?: string) =>
+  new NextRequest('https://example.test/api/auth/signin/google', { method, headers: ip ? { 'x-real-ip': ip } : {} })
+
+describe('/api/auth/[...nextauth]', () => {
+  it('el POST corta con 429 y Retry-After al pasar el limite sin llegar a Auth.js', async () => {
+    for (let i = 0; i < AUTH_LIMIT; i++) expect((await POST(req('POST', '7.7.7.7'))).status).toBe(200)
+    handlers.POST.mockClear()
+    const blocked = await POST(req('POST', '7.7.7.7'))
+    expect(blocked.status).toBe(429)
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(handlers.POST).not.toHaveBeenCalled()
+    expect((await POST(req('POST', '8.8.8.8'))).status).toBe(200)
+  })
+
+  it('el GET (callback de OAuth) nunca se limita', async () => {
+    for (let i = 0; i < AUTH_LIMIT + 10; i++) expect((await GET(req('GET', '7.7.7.7'))).status).toBe(200)
+  })
+})

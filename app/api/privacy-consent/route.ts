@@ -4,6 +4,7 @@ import { apiError } from '@/lib/api/response'
 import { safeReturnPath } from '@/lib/auth/return-path'
 import { issuePrivacyConsent, issuePrivacyNoticeTicket, PRIVACY_NOTICE_TICKET_COOKIE, readPrivacyNoticeTicket } from '@/lib/legal/privacy-consent'
 import { PRIVACY_CONSENT_COOKIE, PRIVACY_CONSENT_MAX_AGE, PRIVACY_NOTICE_VERSION } from '@/lib/legal/privacy'
+import { limitByIp } from '@/lib/security/rate-limit'
 
 const cookieOptions = {
   httpOnly: true,
@@ -12,7 +13,9 @@ const cookieOptions = {
   maxAge: PRIVACY_CONSENT_MAX_AGE,
 }
 
-export function GET() {
+export function GET(request: NextRequest) {
+  const limited = limitByIp(request, 'consent-get')
+  if (limited) return limited
   const ticket = issuePrivacyNoticeTicket()
   if (!ticket) return apiError('Privacy acceptance unavailable', 503)
   const response = NextResponse.json({ ticket, version: PRIVACY_NOTICE_VERSION }, { headers: { 'Cache-Control': 'no-store' } })
@@ -21,6 +24,8 @@ export function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const limited = limitByIp(request, 'consent-post')
+  if (limited) return limited
   if (request.headers.get('origin') !== request.nextUrl.origin) return apiError('Invalid origin', 403)
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') {
     return apiError('Expected JSON', 415)

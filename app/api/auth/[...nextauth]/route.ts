@@ -2,8 +2,13 @@ import type { NextRequest } from 'next/server'
 import { handlers } from '@/auth'
 import { PRIVACY_CONSENT_COOKIE } from '@/lib/legal/privacy'
 import { privacyOAuthAttempt } from '@/lib/legal/privacy-consent'
+import { limitByIp } from '@/lib/security/rate-limit'
 
-export const { POST } = handlers
+// El POST (inicio de sesion, cierre de sesion) lleva limite por IP. El GET no:
+// es el callback de OAuth y lo dispara el proveedor, cortarlo rompe el login.
+export function POST(request: NextRequest) {
+  return limitByIp(request, 'auth-post') ?? handlers.POST(request)
+}
 
 export function GET(request: NextRequest) {
   const provider = /\/callback\/(google|github)$/.exec(request.nextUrl.pathname)?.[1]
