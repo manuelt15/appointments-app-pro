@@ -4,7 +4,6 @@ import { useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { signOut } from 'next-auth/react'
 import { CalendarDays, ChevronRight, History, House, LogOut, Plus, Settings, Users } from 'lucide-react'
 import { ThemeControl } from '@/components/layout/ThemeControl'
 import { LanguageControl } from '@/components/layout/LanguageControl'
@@ -13,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useLocale } from '@/lib/i18n/client'
+import { useSessionSignOut } from '@/lib/auth/use-session-sign-out'
 
 const NAVIGATION = [
   { href: '/home', label: 'nav.home', icon: House },
@@ -239,6 +239,7 @@ function UserAvatar({ user }: { user: Props['user'] }) {
 
 function UserMenu({ user, expanded, inDrawer }: { user: Props['user']; expanded: boolean; inDrawer: boolean }) {
   const { t } = useLocale()
+  const { signOutConfirmed, signingOut, failed: signOutFailed } = useSessionSignOut()
   const trigger = expanded ? (
     <button
       type="button"
@@ -283,12 +284,16 @@ function UserMenu({ user, expanded, inDrawer }: { user: Props['user']; expanded:
         <div className="my-1 h-px bg-border" aria-hidden="true" />
         <button
           type="button"
-          onClick={() => signOut({ callbackUrl: '/login' })}
-          className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-sm text-foreground outline-none transition-colors focus-visible:bg-muted can-hover:hover:bg-muted"
+          disabled={signingOut}
+          onClick={() => void signOutConfirmed({ callbackUrl: '/login' })}
+          className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-sm text-foreground outline-none transition-colors focus-visible:bg-muted can-hover:hover:bg-muted disabled:opacity-60"
         >
           <LogOut className="size-4 text-body" />
           {t('nav.signOut')}
         </button>
+        {signOutFailed && (
+          <p role="alert" className="px-2.5 pt-1 pb-2 text-xs text-destructive">{t('nav.signOutFailed')}</p>
+        )}
       </PopoverContent>
     </Popover>
   )

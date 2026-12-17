@@ -25,6 +25,7 @@ export const en: typeof es = {
   'nav.signedInWith': 'Signed in with {name}',
   'nav.email': 'email',
   'nav.signOut': 'Sign out',
+  'nav.signOutFailed': 'Could not sign you out. Check your connection and try again.',
   'common.cancel': 'Cancel',
 
   // Settings: header and keys card

@@ -79,6 +79,17 @@ vi.mock('next-auth', async (importOriginal) => {
 
 import { emptyTestDatabase } from '@/lib/mongodb/test-database'
 
+// El callback `jwt` lee la cookie vigente (`next/headers`) para conservar `sid` y
+// `authAt` en un vínculo: fuera de una petición no hay cookie, así que se
+// sustituye por el token que corresponde a la sesión de prueba.
+vi.mock('next/headers', () => ({ cookies: async () => ({ toString: () => '' }) }))
+vi.mock('@/lib/auth/session-cookie', () => ({
+  readSessionToken: async () =>
+    current.session
+      ? { id: current.session.user.id, authAt: current.session.user.authAt, sid: 'sid-integracion' }
+      : null,
+}))
+
 const suite = config.throwaway ? describe : describe.skip
 
 const USER_ID = '65a1b2c3d4e5f6071829ac11'
@@ -154,16 +165,21 @@ suite('vinculación de una cuenta OAuth contra Mongo', () => {
     })
     expect(token?.id).toBe(USER_ID)
     expect(token?.authAt).toBe(authAt)
+    expect((token as { sid?: string } | null)?.sid).toBe('sid-integracion')
   })
 
-  it('en un alta nueva, sin sesión previa, enlaza sin exigir una entrada reciente', async () => {
-    // Aquí no hay sesión que proteger: el usuario acaba de crear su cuenta con
-    // el proveedor. La guarda solo aplica cuando ya había una sesión abierta.
+  it('sin sesión previa y sin alta nueva en la petición, no vincula (cookie revocada o ausente)', async () => {
+    // Un `null` de `auth()` ya no es permiso: la cookie puede ser una revocada y
+    // vincular un proveedor a la cuenta sería tomarla. Solo el alta inicial
+    // (createUser + linkAccount en la misma petición) enlaza sin sesión, y eso
+    // lo cubre lib/auth/link-revoked-session.test.ts.
     expect(current.session).toBeNull()
 
-    await expect(linkAccount(oauthAccount('google-nueva'))).resolves.toBeTruthy()
+    await expect(linkAccount(oauthAccount('google-nueva'))).rejects.toThrow(
+      'A recent sign-in is required to link an account',
+    )
     expect(
       await db.collection('accounts').countDocuments({ providerAccountId: 'google-nueva' }),
-    ).toBe(1)
+    ).toBe(0)
   })
 })

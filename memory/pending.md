@@ -22,6 +22,7 @@
   `/register` que el GET del ticket exija (acredita que la página se pidió, no que se vio;
   1–2 h), o aviso visible con registro de la aceptación (cambio de flujo o de esquema; medio día).
 - **Reconciliador de empleados huérfanos (003, simulación por defecto).** Tras desplegar, Manuel mira en los logs de Vercel del cron de retención la línea `[orphan-employees] simulacion:` (con el total y el desglose por clase: negocio inexistente, sin puntero, atípico; y la indicación de `ORPHAN_EMPLOYEES_PURGE=aplicar`) o el recuento `orphanEmployees.wouldDelete` de la respuesta, y decide si pone `ORPHAN_EMPLOYEES_PURGE=aplicar` en Vercel para que el reconciliador borre de verdad.
+- **Rollback de 008 (revocación de sesiones, anotado el 2026-12-17).** Volver a una versión anterior a 008 reactiva los tokens ya revocados que no hayan caducado (hasta 30 días desde su inicio de sesión), porque esa versión ignora la colección `revokedsessions`. El plan es rotar `AUTH_SECRET` en Vercel, que invalida todas las cookies firmadas y cierra todas las sesiones; lo decide Manuel y no se ha hecho. Desplegar 008 también hace que cada usuario vuelva a iniciar sesión una vez (los tokens sin `sid` ya no valen).
 
 - **Auditoría AUTH del 2026-12-10: no integrar todavía.** [Handover](../tasks/handovers-archive/HANDOVER-2026-12-10-auditoria-auth.md). Repetir `npm test` con el árbol MCP instalado y el build Turbopack con fuentes accesibles. Decisión de Manuel pendiente para `t_fca44dca` (proveedor de correo o retirar el alta por contraseña, con política para cuentas existentes).
 

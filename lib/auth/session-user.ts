@@ -1,6 +1,9 @@
 import { ObjectId } from 'mongodb'
+import { randomUUID } from 'node:crypto'
 import type { NextAuthConfig } from 'next-auth'
 import { clientPromise } from '@/lib/mongodb/client'
+import { hasLiveSession } from '@/lib/auth/session-lifetime'
+import { isSessionRevoked } from '@/lib/auth/revoked-sessions'
 
 type JwtParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['jwt']>>[0]
 type SessionParams = Parameters<NonNullable<NonNullable<NextAuthConfig['callbacks']>['session']>>[0]
@@ -58,18 +61,39 @@ export async function userStillExists(userId: string): Promise<boolean> {
  */
 export async function jwtWithExistenceCheck(
   { token, user, account }: JwtParams,
-  previousOAuthUser?: { id: string; authAt?: number },
+  previousOAuthUser?: { id: string; authAt?: number; sid?: string },
 ) {
   if (user) {
     token.id = user.id
-    // Una vuelta OAuth sobre la misma cuenta puede ser una vinculación, no
-    // una autenticación nueva. Auth.js entrega `user` en los dos casos.
-    token.authAt = previousOAuthUser && previousOAuthUser.id === user.id
-      ? previousOAuthUser.authAt
-      : Date.now()
+    // Auth.js pasa `user` tanto en un inicio de sesión real como en la
+    // continuación de un VÍNCULO OAuth sobre la sesión viva. Si hay una sesión
+    // previa validada del mismo usuario (con sid y authAt), es una continuación:
+    // se conservan el MISMO `sid` y el mismo `authAt`, así revocar la sesión
+    // continuada revoca también cualquier copia de la cookie anterior al
+    // vínculo, y vincular no alarga la vida absoluta. Solo un inicio real
+    // estrena `sid`, y solo aquí: una renovación nunca lo crea ni lo cambia
+    // (dos renovaciones concurrentes no pueden dar dos `sid`). No se usa `jti`:
+    // Auth.js lo regenera cada vez que reescribe la cookie.
+    const continuation =
+      previousOAuthUser !== undefined &&
+      previousOAuthUser.id === user.id &&
+      typeof previousOAuthUser.authAt === 'number' &&
+      typeof previousOAuthUser.sid === 'string' &&
+      previousOAuthUser.sid.length > 0
+    token.sid = continuation ? previousOAuthUser.sid : randomUUID()
+    token.authAt = continuation ? previousOAuthUser.authAt : Date.now()
   }
   // Only present at sign-in; kept in the token so the UI can say how the user signed in.
   if (account) token.provider = account.provider
+
+  // Forma y edad: sin `sid` o sin inicio (token anterior a la revocación) el
+  // usuario vuelve a iniciar sesión una vez; pasada la vida absoluta (inicio +
+  // vida máxima) también, aunque el proxy de edge haya renovado la cookie.
+  if (!hasLiveSession(token)) return null
+  // Sesión cerrada a propósito: solo esa, las demás del mismo usuario siguen.
+  // Primero y por `_id`: es la consulta más barata y, si está revocada, no hace
+  // falta mirar la cuenta. Un `sid` recién sellado no puede estar revocado.
+  if (!user && (await isSessionRevoked(token.sid as string))) return null
 
   if (typeof token.id === 'string' && !(await userStillExists(token.id))) return null
 
