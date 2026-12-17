@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { listSessionCookies, sessionCookieNames, withExpiredSessionCookies } from './session-cookie'
+// El paquete no exporta estas rutas: se importa el fichero instalado para
+// comparar contra el SessionStore y el parser reales.
+import { SessionStore } from '../../node_modules/@auth/core/lib/utils/cookie.js'
+import { parse } from '../../node_modules/@auth/core/lib/vendored/cookie.js'
+import {
+  hasSessionCookie,
+  listSessionCookies,
+  sessionCookieNames,
+  sessionStoreValues,
+  withExpiredSessionCookies,
+} from './session-cookie'
 
 // La utilidad lee la cabecera `Cookie` CRUDA (como la recibe Auth.js), sin
 // decodificar nada y sin depender del protocolo ni de `cookies()` de Next.
@@ -78,8 +88,58 @@ describe('listSessionCookies: las cookies de sesión de la cabecera cruda', () =
     expect(withExpiredSessionCookies(res)).toBe(res)
   })
 
-  it('no confunde cookies parecidas que no son de sesión', () => {
-    expect(listSessionCookies('xauthjs.session-token=1; authjs.session-token-extra=2; authjs.session-token.x=3')).toEqual([])
+  it('no confunde cookies que no empiezan por el prefijo', () => {
+    expect(listSessionCookies('xauthjs.session-token=1; my-authjs.session-token=2')).toEqual([])
+    expect(hasSessionCookie('xauthjs.session-token=1; my-authjs.session-token=2')).toBe(false)
+  })
+})
+
+describe('regla de Auth.js: todo nombre que EMPIECE por el prefijo con valor no vacío', () => {
+  it.each([
+    ['sufijo raro', `${PLAIN}X=v`],
+    ['fragmento no numérico', `${PLAIN}.abc=v`],
+    ['seguro con sufijo', `${SECURE}-extra=v`],
+    ['__Host- con sufijo', '__Host-authjs.session-token_z=v'],
+  ])('hasSessionCookie detecta %s', (_n, header) => {
+    expect(hasSessionCookie(`a=1; ${header}`)).toBe(true)
+  })
+
+  it('una cookie con prefijo y valor vacío no cuenta', () => {
+    expect(hasSessionCookie(`${PLAIN}X=; ${SECURE}.0=`)).toBe(false)
+  })
+
+  it('sessionCookieNames incluye los nombres con sufijo raro (para borrarlos)', () => {
+    expect(sessionCookieNames(`${PLAIN}X=1; ${PLAIN}.abc=2; otra=3`).sort()).toEqual([`${PLAIN}.abc`, `${PLAIN}X`])
+  })
+
+  it('withExpiredSessionCookies caduca también las vacías con sufijo raro', () => {
+    const res = new Response(null)
+    res.headers.append('set-cookie', `${PLAIN}X=; Path=/`)
+
+    expect(withExpiredSessionCookies(res).headers.getSetCookie()[0]).toMatch(/^authjs\.session-tokenX=;.*Max-Age=0/)
+  })
+})
+
+describe('sessionStoreValues reconstruye el valor EXACTO de SessionStore de @auth/core', () => {
+  const real = (header: string, name: string) =>
+    new SessionStore({ name, options: {} } as never, parse(header) as never, console as never).value
+
+  const entradas: Array<[string, string]> = [
+    ['base + fragmentos mezclados', `${PLAIN}=B; ${PLAIN}.1=y; ${PLAIN}.0=x`],
+    ['sufijo raro y fragmentos', `${PLAIN}X=raro; ${PLAIN}.0=a; ${PLAIN}.1=b`],
+    ['fragmento no numérico', `${PLAIN}.abc=k; ${PLAIN}.2=c; ${PLAIN}.1=b`],
+    ['duplicados: gana la primera aparición', `${PLAIN}=uno; ${PLAIN}=dos; ${PLAIN}.0=p; ${PLAIN}.0=q`],
+    ['orden numérico, no alfabético', Array.from({ length: 12 }, (_, i) => `${SECURE}.${11 - i}=c${11 - i}`).join('; ')],
+    ['vacías ignoradas', `${PLAIN}.0=; ${PLAIN}.1=z`],
+    ['los tres prefijos a la vez', `${SECURE}=s; ${PLAIN}=n; __Host-authjs.session-token=h`],
+  ]
+
+  it.each(entradas)('%s: mismo valor que SessionStore, por prefijo', (_n, header) => {
+    for (const name of ['__Secure-authjs.session-token', '__Host-authjs.session-token', 'authjs.session-token']) {
+      const esperado = real(header, name)
+      const mio = sessionStoreValues(header).find((c) => c.name === name)
+      expect(mio?.value ?? '').toBe(esperado)
+    }
   })
 })
 

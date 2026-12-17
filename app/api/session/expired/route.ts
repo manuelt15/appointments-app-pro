@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@/auth'
+import { SESSION_COOKIE_PREFIXES } from '@/lib/auth/session-cookie'
 
 /**
  * Puerta de salida de una sesión muerta.
@@ -50,5 +51,6 @@ export async function GET(request: NextRequest) {
  * configurase así.
  */
 function isSessionCookie(name: string): boolean {
-  return /^(__Secure-|__Host-)?authjs\.session-token(\.\d+)?$/.test(name)
+  // Misma regla que Auth.js (`SessionStore`): todo nombre que empiece por el prefijo.
+  return SESSION_COOKIE_PREFIXES.some((prefix) => name.startsWith(prefix))
 }

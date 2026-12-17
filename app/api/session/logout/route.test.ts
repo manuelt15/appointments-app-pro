@@ -148,4 +148,36 @@ describe('POST /api/session/logout: revoca todas las cookies de sesión de la pe
     expect((await POST(req)).status).toBe(200)
     expect(mocks.revokeSession).not.toHaveBeenCalled()
   })
+
+  it('revoca el sid de la reconstrucción de Auth.js con base + fragmentos mezclados (nombre que listSessionCookies no ve)', async () => {
+    const value = await sealed(PLAIN_NAME, 'sid-mezcla')
+    const half = Math.floor(value.length / 2)
+    // Un `.abc` suelto (parseInt → NaN) y un nombre con sufijo: SessionStore los concatena.
+    const cookie = `${PLAIN_NAME}.1=${value.slice(half)}; ${PLAIN_NAME}.0=${value.slice(0, half)}; ${PLAIN_NAME}X=`
+
+    await POST(request({ cookie }))
+
+    expect(revokedSids()).toEqual(['sid-mezcla'])
+  })
+
+  it('revoca el sid cuando el token solo existe como reconstrucción (base vacía y trozos con nombres raros)', async () => {
+    const value = await sealed(PLAIN_NAME, 'sid-raro')
+    const half = Math.floor(value.length / 2)
+    const cookie = `${PLAIN_NAME}.0=${value.slice(0, half)}; ${PLAIN_NAME}.1x=${value.slice(half)}`
+
+    await POST(request({ cookie }))
+
+    expect(revokedSids()).toEqual(['sid-raro'])
+  })
+
+  it('si falla la escritura del sid de la reconstrucción responde 500', async () => {
+    mocks.revokeSession.mockRejectedValue(new Error('mongo caído'))
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const value = await sealed(PLAIN_NAME, 'sid-raro')
+    const half = Math.floor(value.length / 2)
+    const cookie = `${PLAIN_NAME}.0=${value.slice(0, half)}; ${PLAIN_NAME}.1x=${value.slice(half)}`
+
+    expect((await POST(request({ cookie }))).status).toBe(500)
+    spy.mockRestore()
+  })
 })
