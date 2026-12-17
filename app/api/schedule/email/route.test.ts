@@ -99,6 +99,18 @@ describe('POST /api/schedule/email', () => {
     expect(mocks.send).toHaveBeenCalledTimes(1)
   })
 
+  it('sesión con proveedor: conserva el motivo del error del proveedor', async () => {
+    mocks.isConfigured.mockReturnValue(true)
+    mocks.send.mockRejectedValue(new Error('Buzón lleno'))
+
+    const response = await POST(request())
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.data.failed).toHaveLength(1)
+    expect(body.data.failed[0].reason).toBe('Buzón lleno')
+  })
+
   it('clave de API sin proveedor: la respuesta no lleva ninguna dirección de correo', async () => {
     mocks.isConfigured.mockReturnValue(false)
     mocks.resolveAuth.mockResolvedValue({ businessId: 'b1', authType: 'api_key' })
