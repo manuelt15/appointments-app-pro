@@ -12,7 +12,8 @@ import {
 import {
   SHIFT_RECORDS_COLLECTION,
   chunk,
-  purgeExpiredRecords,
+  deleteExpiredRecords,
+  findExpiredRecords,
   purgeOrphanRecords,
   snapshotClosedShifts,
 } from '@/lib/legal/shift-records'
@@ -51,15 +52,14 @@ export async function GET(request: NextRequest) {
   // 1. Cada turno terminado deja su copia cerrada, una sola vez.
   const closedRecordsCreated = await snapshotClosedShifts(shifts, records)
 
-  // 2. Se purga por la hora de fin congelada en esa copia.
-  const purged = await purgeExpiredRecords(records, cutoff)
+  // 2. Se leen los vencidos por la hora de fin congelada en la copia cerrada.
+  const purged = await findExpiredRecords(records, cutoff)
   const keptRecords = await records.countDocuments({ endTime: { $gte: cutoff } })
 
-  // 2b. Lo que el paso 1 acaba de recrear de una cuenta ya borrada se va aquí.
-  const orphanRecordsPurged = await purgeOrphanRecords(records, businesses)
-
-  // 3. El turno se va con su registro. Si el turno ya no existe (se borró antes),
-  //    no pasa nada: el registro sigue siendo lo que manda para la retención.
+  // 3. El turno se borra antes que su copia. Si el proceso muere entre los dos
+  //    borrados, la copia vencida sigue ahi y la siguiente pasada la borra; al
+  //    reves, la pasada siguiente veria el turno vivo y recrearia la copia con
+  //    la fecha editable del turno, alargando el plazo a su antojo.
   const expiredShiftIds = purged
     .map((record) => record.shiftId)
     .filter((shiftId) => ObjectId.isValid(shiftId))
@@ -69,6 +69,10 @@ export async function GET(request: NextRequest) {
     const { deletedCount } = await shifts.deleteMany({ _id: { $in: batch } })
     deletedShifts += deletedCount
   }
+  await deleteExpiredRecords(records, purged.map((record) => record.shiftId))
+
+  // 2b. Lo que el paso 1 acaba de recrear de una cuenta ya borrada se va aquí.
+  const orphanRecordsPurged = await purgeOrphanRecords(records, businesses)
 
   // Prueba de la pasada: queda en la respuesta y en el log, sin leer logs a mano.
   console.log(

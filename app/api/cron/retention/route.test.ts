@@ -264,6 +264,86 @@ describe('GET /api/cron/retention', () => {
     expect(body.data.closedRecords.orphanBusinesses).toBeGreaterThan(0)
   })
 
+  it('una purga cortada entre los dos borrados no recrea la copia con la fecha editable', async () => {
+    // El turno se corrigio y su hora de fin ya no es la original: la copia
+    // cerrada vencida conserva 2021, pero el turno vivo dice 2026. Si la purga
+    // borrara primero la copia y se cortara antes de borrar el turno, la pasada
+    // siguiente recrearia la copia con 2026 y el plazo se alargaria.
+    const shiftId = '507f1f77bcf86cd799439091'
+    const frozenEnd = new Date('2021-01-10T17:00:00.000Z')
+    const editedEnd = new Date('2026-12-01T17:00:00.000Z')
+    const shift = {
+      _id: shiftId,
+      businessId: 'b1',
+      employeeId: '507f1f77bcf86cd799439011',
+      startTime: new Date('2021-01-10T09:00:00.000Z'),
+      endTime: editedEnd,
+    }
+    let shiftExists = true
+    let storedRecords = [
+      { shiftId, employeeId: '507f1f77bcf86cd799439011', endTime: frozenEnd },
+    ]
+    const insertedEndTimes: Date[] = []
+    let interrupted = true
+    let firstDone = false
+    const gate = () => {
+      if (!interrupted) return
+      if (firstDone) throw new Error('proceso interrumpido')
+      firstDone = true
+    }
+
+    shiftsFind.mockImplementation(() => cursor(shiftExists ? [shift] : []))
+    shiftsDeleteMany.mockImplementation(async () => {
+      gate()
+      if (!shiftExists) return { deletedCount: 0 }
+      shiftExists = false
+      return { deletedCount: 1 }
+    })
+    recordsFind.mockImplementation(() => cursor(storedRecords.map((row) => ({ ...row }))))
+    recordsBulkWrite.mockImplementation(async (
+      operations: Array<{
+        updateOne: {
+          filter: { shiftId: string }
+          update: { $setOnInsert: { shiftId: string; employeeId: string; endTime: Date } }
+        }
+      }>,
+    ) => {
+      let upsertedCount = 0
+      for (const { updateOne } of operations) {
+        if (!storedRecords.some((row) => row.shiftId === updateOne.filter.shiftId)) {
+          const row = updateOne.update.$setOnInsert
+          storedRecords.push({
+            shiftId: row.shiftId,
+            employeeId: row.employeeId,
+            endTime: new Date(row.endTime),
+          })
+          insertedEndTimes.push(new Date(row.endTime))
+          upsertedCount += 1
+        }
+      }
+      return { upsertedCount }
+    })
+    recordsDeleteMany.mockImplementation(async (filter: { shiftId?: { $in?: string[] } }) => {
+      gate()
+      const ids = filter.shiftId?.$in ?? []
+      const before = storedRecords.length
+      storedRecords = storedRecords.filter((row) => !ids.includes(row.shiftId))
+      return { deletedCount: before - storedRecords.length }
+    })
+
+    await expect(GET(request('Bearer secreto-de-prueba'))).rejects.toThrow('proceso interrumpido')
+
+    // La pasada siguiente ya no encuentra turno que copiar y borra la copia
+    // vencida que sobrevivio al corte.
+    interrupted = false
+    const response = await GET(request('Bearer secreto-de-prueba'))
+
+    expect(response.status).toBe(200)
+    expect(storedRecords).toEqual([])
+    expect(insertedEndTimes).toEqual([])
+    expect(shiftExists).toBe(false)
+  })
+
   it('deja escrita la consulta para revisar las cuentas que siguen pendientes', () => {
     // Lo que la limpieza no puede cerrar (sin `businessId`, o con un negocio
     // que no es del dueño) sigue marcado. Revisarlo no puede depender de leer

@@ -138,12 +138,12 @@ export async function purgeOrphanRecords(
 }
 
 /**
- * Borra los registros cuyo cierre ya venció y devuelve lo que ha purgado, para que
- * el cron pueda dejar constancia de ello. Se borra por `shiftId` y no por fecha: si
- * entre la lectura y el borrado entrase un registro nuevo con la misma fecha, no se
- * lo lleva por delante.
+ * Lee los registros cuyo cierre ya venció, sin borrarlos: la ruta de retención
+ * borra antes los turnos y después sus copias para que una purga interrumpida no
+ * deje un turno vencido sin registro ni permita que la pasada siguiente lo
+ * recree con la fecha editable del turno.
  */
-export async function purgeExpiredRecords(
+export async function findExpiredRecords(
   records: Collection<Document>,
   cutoff: Date,
 ): Promise<PurgedShiftRecord[]> {
@@ -152,14 +152,36 @@ export async function purgeExpiredRecords(
     .sort({ endTime: 1 })
     .toArray()) as unknown as RecordRow[]
 
-  if (expired.length === 0) return []
-
-  const purged = expired.map((record) => ({
+  return expired.map((record) => ({
     shiftId: String(record.shiftId),
     employeeId: String(record.employeeId),
     endTime: new Date(record.endTime),
   }))
+}
 
-  await records.deleteMany({ shiftId: { $in: purged.map((record) => record.shiftId) } })
+/**
+ * Borra las copias indicadas por `shiftId`, nunca por fecha: si entre la
+ * lectura y el borrado entrase un registro nuevo con la misma fecha, no se lo
+ * lleva por delante. Se llama después de borrar los turnos.
+ */
+export async function deleteExpiredRecords(
+  records: Collection<Document>,
+  shiftIds: readonly string[],
+): Promise<number> {
+  if (shiftIds.length === 0) return 0
+  return (await records.deleteMany({ shiftId: { $in: [...shiftIds] } })).deletedCount
+}
+
+/**
+ * Borra los registros cuyo cierre ya venció y devuelve lo que ha purgado. Se
+ * conserva para llamadas sueltas; la ruta del cron usa `findExpiredRecords` y
+ * `deleteExpiredRecords` por separado para borrar primero los turnos.
+ */
+export async function purgeExpiredRecords(
+  records: Collection<Document>,
+  cutoff: Date,
+): Promise<PurgedShiftRecord[]> {
+  const purged = await findExpiredRecords(records, cutoff)
+  await deleteExpiredRecords(records, purged.map((record) => record.shiftId))
   return purged
 }
