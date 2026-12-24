@@ -73,6 +73,7 @@ import { RequestCookies } from 'next/dist/server/web/spec-extension/cookies'
 import { handlers } from '@/auth'
 import { GET } from '@/app/api/auth/[...nextauth]/route'
 import { PRIVACY_CONSENT_COOKIE } from '@/lib/legal/privacy'
+import { PRIVACY_ACCEPT_PATH } from '@/lib/legal/oauth-consent'
 import { issuePrivacyConsent, issuePrivacyNoticeTicket } from '@/lib/legal/privacy-consent'
 
 const ORIGIN = 'https://app.example.test'
@@ -231,6 +232,15 @@ describe.each(['google', 'github'] as const)('retorno OAuth de %s', (provider) =
     expect(issued(result.setCookies)).not.toEqual([])
     expect(mocks.createUser).not.toHaveBeenCalled()
     expect(mocks.linkAccount).not.toHaveBeenCalled()
+  })
+
+  it('sin cookie, sin consentimiento y sin cuenta existente no escribe ni abre sesión: manda a aceptar el aviso', async () => {
+    const result = await callback(provider, '', { consent: false })
+
+    expect(result.location).toBe(`${ORIGIN}${PRIVACY_ACCEPT_PATH}`)
+    expect(mocks.createUser).not.toHaveBeenCalled()
+    expect(mocks.linkAccount).not.toHaveBeenCalled()
+    expect(issued(result.setCookies)).toEqual([])
   })
 
   it('el alta con consentimiento y sin cookie crea y vincula una sola vez y abre sesión', async () => {

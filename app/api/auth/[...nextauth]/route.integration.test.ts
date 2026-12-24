@@ -13,6 +13,9 @@ import { NextRequest } from 'next/server'
 //   MONGODB_TEST_URI=mongodb://127.0.0.1:27017/appointments_probe_altac \
 //     npx vitest run 'app/api/auth/[...nextauth]/route.integration.test.ts'
 const config = vi.hoisted(() => {
+  // Next exige su entorno de servidor (AsyncLocalStorage global) ANTES de que se
+  // importe cualquier módulo suyo, y los `import` de abajo se evalúan después.
+  process.getBuiltinModule('node:module').createRequire(import.meta.url)('next/dist/server/node-environment.js')
   const uri = process.env.MONGODB_TEST_URI ?? ''
   const baseName = uri ? new URL(uri).pathname.replace(/^\//, '') : ''
   if (uri) {
@@ -35,7 +38,6 @@ const uid = new ObjectId('65a1b2c3d4e5f6071829ab01')
 const testEmail = 'oauth-wire@example.test'
 
 function router(pathname: string, userland: object) {
-  require('next/dist/server/node-environment.js')
   const { AppRouteRouteModule } = require('next/dist/server/route-modules/app-route/module.js')
   const { RouteKind } = require('next/dist/server/route-kind.js')
   const app = new AppRouteRouteModule({
@@ -171,11 +173,18 @@ suite('OAuth real (Next + Auth.js): rechazo con cookie de sesión presente y rei
         return { result, middlewareCookies: mid.headers.getSetCookie() as string[] }
       }
 
-      // Primer intento: hay cookies de sesión → no abre sesión y las caduca todas.
+      // Primer intento: hay cookies de sesión → vuelve a /login sin abrir sesión ni
+      // escribir nada, y las caduca todas.
+      const counts = async () => ({
+        accounts: await db.collection('accounts').countDocuments({}),
+        users: await db.collection('users').countDocuments({}),
+      })
+      const before = await counts()
       const first = await callback()
+      expect(await counts()).toEqual(before)
       const lines = first.result.headers.getSetCookie()
       expect(first.result.status).toBe(302)
-      expect(first.result.headers.get('location')).toBe(`${host}/home`)
+      expect(first.result.headers.get('location')).toBe(`${host}/login`)
       for (const name of names) {
         const matching = lines.filter((x) => x.startsWith(`${name}=`))
         expect(matching, `una sola línea Set-Cookie para ${name}`).toHaveLength(1)
