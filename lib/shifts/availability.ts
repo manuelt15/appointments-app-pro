@@ -1,7 +1,5 @@
 import { z } from 'zod'
-import { isValidTimeRange } from './validation'
-
-const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid employee ID')
+import { employeeIdParam, isValidTimeRange } from './validation'
 
 /**
  * Techo de la ventana que se puede consultar de una vez.
@@ -17,7 +15,7 @@ export const MAX_COVERAGE_WINDOW_DAYS = 31
 const MAX_COVERAGE_WINDOW_MS = MAX_COVERAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000
 
 export const CoverageQuerySchema = z.object({
-  employee_id: objectId.optional(),
+  employee_id: employeeIdParam.optional(),
   start_time: z.string().datetime({ offset: true }),
   end_time: z.string().datetime({ offset: true }),
 }).refine(

@@ -65,4 +65,22 @@ describe('coverage query', () => {
 
     expect(buildCoverageFilter(query, 'business-1')).toMatchObject({ employeeId })
   })
+
+  it.each([
+    ['lowercase', '65a1b2c3d4e5f6071829abcd'],
+    ['uppercase', '65A1B2C3D4E5F6071829ABCD'],
+    ['mixed case', '65a1B2c3D4e5F6071829AbCd'],
+  ])('finds the stored row when the employee id arrives in %s', (_case, sent) => {
+    // Las filas se guardan en minúsculas y Mongo compara cadenas de forma estricta.
+    const rows = [{ businessId: 'business-1', employeeId: '65a1b2c3d4e5f6071829abcd' }]
+
+    const filter = buildCoverageFilter(CoverageQuerySchema.parse({ ...interval, employee_id: sent }), 'business-1')
+
+    expect(rows.filter((row) => row.businessId === filter.businessId && row.employeeId === filter.employeeId))
+      .toEqual(rows)
+  })
+
+  it('keeps rejecting a malformed employee id', () => {
+    expect(CoverageQuerySchema.safeParse({ ...interval, employee_id: 'not-an-id' }).success).toBe(false)
+  })
 })
