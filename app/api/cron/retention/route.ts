@@ -3,7 +3,6 @@ import { NextRequest } from 'next/server'
 import { apiError, apiSuccess } from '@/lib/api/response'
 import { clientPromise, connectDB } from '@/lib/mongodb/client'
 import { finishPendingDeletions, reconcileOrphanEmployees } from '@/lib/account/deletion'
-import { canonicalEmployeeId } from '@/lib/shifts/validation'
 import {
   anonymizedEmployeeFilter,
   retentionCutoff,
@@ -14,6 +13,7 @@ import {
   chunk,
   deleteExpiredRecords,
   findExpiredRecords,
+  hasCurrentReference,
   purgeOrphanRecords,
   snapshotClosedShifts,
 } from '@/lib/legal/shift-records'
@@ -47,7 +47,8 @@ export async function GET(request: NextRequest) {
   const employees = db.collection('employees')
   const businesses = db.collection('businesses')
 
-  const cutoff = retentionCutoff()
+  const now = new Date()
+  const cutoff = retentionCutoff(now)
 
   // 1. Cada turno terminado deja su copia cerrada, una sola vez.
   const closedRecordsCreated = await snapshotClosedShifts(shifts, records)
@@ -82,24 +83,22 @@ export async function GET(request: NextRequest) {
   )
 
   // La ficha anonimizada se queda mientras tenga turnos o copias cerradas dentro
-  // del plazo en su negocio: un turno se puede reasignar o borrar, y la copia
-  // sigue siendo de quien lo trabajó. Cuando vence la última referencia, se va el
-  // nombre con ella.
+  // del plazo en su negocio (sin puntero a negocio, en cualquiera): un turno se
+  // puede reasignar o borrar, y la copia sigue siendo de quien lo trabajó. Cuando
+  // vence la última referencia, se va el nombre con ella.
   const candidates = await employees.find(anonymizedEmployeeFilter()).toArray()
   let deletedEmployees = 0
   for (const employee of candidates) {
-    // Sin negocio no se pueden comprobar sus referencias: se conserva.
-    if (!employee.businessId) continue
-    // Las filas antiguas pueden guardar el id en mayúsculas.
-    const reference = {
-      businessId: String(employee.businessId),
-      employeeId: { $regex: `^${canonicalEmployeeId(employee._id.toString())}$`, $options: 'i' },
-    }
-    if ((await shifts.countDocuments(reference)) > 0) continue
-    if ((await records.countDocuments({ ...reference, endTime: { $gte: cutoff } })) > 0) continue
+    const pointer: unknown = employee.businessId
+    const noPointer = pointer === undefined || pointer === null || pointer === ''
+    // Cualquier otro valor vacío es atípico: no se sabe de quién es, se conserva.
+    if (!noPointer && !pointer) continue
+    const owner = noPointer ? undefined : String(pointer)
+    if (await hasCurrentReference(shifts, records, employee._id.toString(), cutoff, owner)) continue
+    // El borrado exige lo mismo que la lectura: anonimizada y con ese puntero.
     const { deletedCount } = await employees.deleteOne({
       _id: employee._id,
-      businessId: employee.businessId,
+      businessId: noPointer ? { $in: [null, ''] } : pointer,
       ...anonymizedEmployeeFilter(),
     })
     deletedEmployees += deletedCount
@@ -113,7 +112,8 @@ export async function GET(request: NextRequest) {
   // sin leer logs:
   //   db.users.find({ deletionStartedAt: { $exists: true } }, { businessId: 1, deletionStartedAt: 1 })
   const deletions = await finishPendingDeletions()
-  const orphanEmployees = await reconcileOrphanEmployees()
+  // Con el mismo instante, para que decida con el mismo corte de retención.
+  const orphanEmployees = await reconcileOrphanEmployees(now)
 
   return apiSuccess({
     cutoff: cutoff.toISOString(),

@@ -1,4 +1,5 @@
 import { ObjectId, type Collection, type Document } from 'mongodb'
+import { canonicalEmployeeId } from '@/lib/shifts/validation'
 import { closedShiftFilter, expiredRecordFilter } from './retention'
 
 /**
@@ -135,6 +136,27 @@ export async function purgeOrphanRecords(
     deleted += (await records.deleteMany({ businessId: { $in: batch } })).deletedCount
   }
   return deleted
+}
+
+/**
+ * ¿Queda algo dentro del plazo que apunte a esta ficha? Un turno vivo, o una
+ * copia cerrada que acabe en el corte o después. Sin `businessId` (ficha sin
+ * puntero) se mira en todos los negocios: no hay ninguno al que restringir. Las
+ * filas antiguas pueden guardar el id en mayúsculas.
+ */
+export async function hasCurrentReference(
+  shifts: Pick<Collection<Document>, 'countDocuments'>,
+  records: Pick<Collection<Document>, 'countDocuments'>,
+  employeeId: string,
+  cutoff: Date,
+  businessId?: string,
+): Promise<boolean> {
+  const reference = {
+    ...(businessId === undefined ? {} : { businessId }),
+    employeeId: { $regex: `^${canonicalEmployeeId(employeeId)}$`, $options: 'i' },
+  }
+  if ((await shifts.countDocuments(reference)) > 0) return true
+  return (await records.countDocuments({ ...reference, endTime: { $gte: cutoff } })) > 0
 }
 
 /**

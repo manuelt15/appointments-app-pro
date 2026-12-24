@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   sessionsDeleteMany: vi.fn(),
   employeesFind: vi.fn(),
   employeesDeleteMany: vi.fn(),
+  shiftsCount: vi.fn(),
+  recordsCount: vi.fn(),
   businessesFind: vi.fn(),
   businessFindOne: vi.fn(),
   businessDeleteOne: vi.fn(),
@@ -27,6 +29,8 @@ vi.mock('@/lib/mongodb/client', () => ({
         if (name === 'sessions') return { deleteMany: mocks.sessionsDeleteMany }
         if (name === 'employees') return { find: mocks.employeesFind, deleteMany: mocks.employeesDeleteMany }
         if (name === 'businesses') return { find: mocks.businessesFind }
+        if (name === 'shifts') return { countDocuments: mocks.shiftsCount }
+        if (name === 'shiftrecords') return { countDocuments: mocks.recordsCount }
         throw new Error(`Colección inesperada: ${name}`)
       },
     }),
@@ -304,6 +308,77 @@ describe('reconcileOrphanEmployees', () => {
     })
     expect(mocks.businessesFind).not.toHaveBeenCalled()
     expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
+  })
+
+  describe('ficha anonimizada sin puntero: la referencia vigente manda también aquí', () => {
+    const id = new ObjectId('65a1b2c3d4e5f6071829abcd')
+    const HEX = id.toHexString()
+    // NOW menos cuatro años: el mismo corte de retención que usa el cron.
+    const CUTOFF = new Date('2022-12-17T12:00:00.000Z')
+
+    type Reference = { employeeId: string; endTime?: Date }
+    let shiftRows: Reference[]
+    let recordRows: Reference[]
+
+    // Aplica el filtro de verdad (`$regex` y `$gte`); otro campo u operador revienta.
+    const countIn = (rows: () => Reference[]) => async (filter: Record<string, Record<string, unknown>>) => {
+      const { employeeId, endTime, ...unknown } = filter
+      if (Object.keys(unknown).length > 0) throw new Error(`Campo sin simular: ${Object.keys(unknown)}`)
+      const pattern = new RegExp(employeeId.$regex as string, employeeId.$options as string)
+      return rows().filter(
+        (row) => pattern.test(row.employeeId) && (!endTime || row.endTime! >= (endTime.$gte as Date)),
+      ).length
+    }
+
+    beforeEach(() => {
+      shiftRows = []
+      recordRows = []
+      mocks.shiftsCount.mockImplementation(countIn(() => shiftRows))
+      mocks.recordsCount.mockImplementation(countIn(() => recordRows))
+      mocks.employeesDeleteMany.mockImplementation(async (filter: { _id: { $in: ObjectId[] } }) => ({
+        deletedCount: filter._id.$in.length,
+      }))
+    })
+
+    const pointers: Array<[string, Record<string, unknown>]> = [
+      ['ausente', {}],
+      ['null', { businessId: null }],
+      ['vacío', { businessId: '' }],
+    ]
+    const references: Array<[string, () => void]> = [
+      ['un turno vivo', () => shiftRows.push({ employeeId: HEX })],
+      ['una copia justo en el corte', () => recordRows.push({ employeeId: HEX, endTime: CUTOFF })],
+      ['una copia vigente en mayúsculas', () => recordRows.push({ employeeId: HEX.toUpperCase(), endTime: NOW })],
+    ]
+
+    describe.each(pointers)('puntero %s', (_nombre, pointer) => {
+      beforeEach(() => employeesReturn([oldDoc({ _id: id, anonymizedAt: OLD, ...pointer })]))
+
+      it.each(references)('con %s ni aplicar la borra ni la simulación la cuenta', async (_caso, seed) => {
+        seed()
+
+        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 0, wouldDeleteByClass: { sinPuntero: 0 } })
+        vi.stubEnv('ORPHAN_EMPLOYEES_PURGE', 'aplicar')
+        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ deleted: 0, deletedByClass: { sinPuntero: 0 } })
+        expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
+      })
+
+      it('sin referencia vigente (solo una copia vencida) la cuenta y aplicar la borra', async () => {
+        recordRows.push({ employeeId: HEX, endTime: new Date(CUTOFF.getTime() - 1) })
+
+        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 1 })
+        vi.stubEnv('ORPHAN_EMPLOYEES_PURGE', 'aplicar')
+        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ deleted: 1, deletedByClass: { sinPuntero: 1 } })
+        expect(mocks.employeesDeleteMany).toHaveBeenCalledWith({ _id: { $in: [id] } })
+      })
+    })
+
+    it('una ficha sin anonimizar mantiene la política de huérfanas aunque tenga referencias', async () => {
+      employeesReturn([oldDoc({ _id: id })])
+      shiftRows.push({ employeeId: HEX })
+
+      expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 1 })
+    })
   })
 
   it('ni con aplicar se borran atípicos ni fichas sin fecha', async () => {

@@ -5,7 +5,8 @@ import { Employee } from '@/lib/mongodb/models/Employee'
 import { Shift } from '@/lib/mongodb/models/Shift'
 import { ApiKey } from '@/lib/mongodb/models/ApiKey'
 import { SchedulingLock } from '@/lib/mongodb/models/SchedulingLock'
-import { SHIFT_RECORDS_COLLECTION } from '@/lib/legal/shift-records'
+import { hasCurrentReference, SHIFT_RECORDS_COLLECTION } from '@/lib/legal/shift-records'
+import { retentionCutoff } from '@/lib/legal/retention'
 import { accountId, type UserAccountState } from './user-record'
 
 /**
@@ -349,14 +350,14 @@ export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<
   const apply = process.env.ORPHAN_EMPLOYEES_PURGE === 'aplicar'
   const cutoff = new Date(now.getTime() - ORPHAN_EMPLOYEE_AGE_MS)
   const db = (await clientPromise).db()
-  const employees = db.collection<{ _id: ObjectId; businessId?: unknown; createdAt?: unknown }>(
+  const employees = db.collection<{ _id: ObjectId; businessId?: unknown; createdAt?: unknown; anonymizedAt?: unknown }>(
     'employees',
   )
   const all = await employees
-    .find({}, { projection: { _id: 1, businessId: 1, createdAt: 1 } })
+    .find({}, { projection: { _id: 1, businessId: 1, createdAt: 1, anonymizedAt: 1 } })
     .toArray()
 
-  const stale: Array<{ _id: ObjectId; pointer: PointerClass }> = []
+  const stale: Array<{ _id: ObjectId; pointer: PointerClass; anonymized: boolean }> = []
   let missingDate = 0
   for (const doc of all) {
     const createdAt = doc.createdAt
@@ -365,13 +366,17 @@ export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<
       continue
     }
     if (createdAt.getTime() >= cutoff.getTime()) continue
-    stale.push({ _id: doc._id, pointer: classifyBusinessPointer(doc.businessId) })
+    stale.push({
+      _id: doc._id,
+      pointer: classifyBusinessPointer(doc.businessId),
+      anonymized: doc.anonymizedAt !== undefined && doc.anonymizedAt !== null,
+    })
   }
 
   const canonicalIds = Array.from(
     new Set(
       stale
-        .filter((item): item is { _id: ObjectId; pointer: { kind: 'canonical'; id: string } } =>
+        .filter((item): item is typeof item & { pointer: { kind: 'canonical'; id: string } } =>
           item.pointer.kind === 'canonical',
         )
         .map((item) => item.pointer.id),
@@ -402,6 +407,19 @@ export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<
   for (const item of stale) {
     const pointer = item.pointer
     if (pointer.kind === 'none') {
+      // Una ficha anonimizada con turno o copia dentro del plazo conserva el
+      // nombre: la purga general no puede saltarse la retención del cron.
+      if (
+        item.anonymized &&
+        (await hasCurrentReference(
+          db.collection('shifts'),
+          db.collection(SHIFT_RECORDS_COLLECTION),
+          item._id.toString(),
+          retentionCutoff(now),
+        ))
+      ) {
+        continue
+      }
       noPointer += 1
       candidateIds.push(item._id)
       continue

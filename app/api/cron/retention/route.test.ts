@@ -58,8 +58,8 @@ const request = (authorization?: string) =>
 const employee = (id: string) => ({ _id: { toString: () => id }, businessId: 'b1' })
 
 // Doble de una colección que APLICA el filtro (igualdad, `$regex`, `$gte` y
-// `$ne: null`): si la consulta olvida el negocio, la identidad o la fecha, el
-// resultado cambia y el caso se pone rojo.
+// `$ne: null` y `$in`). Si la consulta olvida el negocio, la identidad o la fecha,
+// el resultado cambia y el caso se pone rojo.
 type Row = Record<string, unknown>
 const matches = (row: Row, filter: Record<string, unknown>) =>
   Object.entries(filter).every(([field, expected]) => {
@@ -67,13 +67,16 @@ const matches = (row: Row, filter: Record<string, unknown>) =>
     if (typeof expected !== 'object' || expected === null || !Object.keys(expected).some((k) => k.startsWith('$'))) {
       return actual === expected
     }
-    const { $regex, $options, $gte, $ne, ...unknown } = expected as {
+    const { $regex, $options, $gte, $ne, $in, ...unknown } = expected as {
       $regex?: string
       $options?: string
       $gte?: Date
       $ne?: null
+      $in?: unknown[]
     }
     if (Object.keys(unknown).length > 0) throw new Error(`Operador sin simular: ${Object.keys(unknown)}`)
+    // Como en Mongo: `$in` con `null` casa también con el campo ausente.
+    if ($in !== undefined && !$in.includes(actual ?? null)) return false
     if ($regex !== undefined && !(typeof actual === 'string' && new RegExp($regex, $options).test(actual))) return false
     if ($gte !== undefined && !((actual as Date) >= $gte)) return false
     if ($ne !== undefined && (actual ?? null) === $ne) return false
@@ -337,11 +340,63 @@ describe('GET /api/cron/retention', () => {
       expect(employeeRows).toHaveLength(1)
     })
 
-    it('sin negocio en la ficha no puede comprobar sus copias y la conserva', async () => {
+    const POINTERS: Array<[string, Row]> = [
+      ['ausente', {}],
+      ['null', { businessId: null }],
+      ['vacío', { businessId: '' }],
+    ]
+    const withPointer = (pointer: Row) => {
       delete employeeRows[0].businessId
+      Object.assign(employeeRows[0], pointer)
+    }
 
-      expect(await run()).toBe(0)
-      expect(employeesDeleteOne).not.toHaveBeenCalled()
+    describe.each(POINTERS)('ficha sin negocio (puntero %s)', (_nombre, pointer) => {
+      beforeEach(() => withPointer(pointer))
+
+      it('sin referencias se borra', async () => {
+        expect(await run()).toBe(1)
+        expect(employeeRows).toEqual([])
+      })
+
+      it('una copia vencida por sí sola no la retiene', async () => {
+        recordRows.push({ businessId: 'b1', employeeId: ID, endTime: EXPIRED })
+
+        expect(await run()).toBe(1)
+        expect(employeeRows).toEqual([])
+      })
+
+      it.each<[string, () => void]>([
+        ['un turno vivo', () => shiftRows.push({ businessId: 'b1', employeeId: ID })],
+        ['un turno vivo en mayúsculas', () => shiftRows.push({ businessId: 'b2', employeeId: ID.toUpperCase() })],
+        ['una copia justo en el corte', () => recordRows.push({ businessId: 'b1', employeeId: ID, endTime: CUTOFF })],
+        ['una copia vigente en mayúsculas', () => recordRows.push({ businessId: 'b2', employeeId: ID.toUpperCase(), endTime: WITHIN })],
+      ])('se conserva si queda %s, sea del negocio que sea', async (_caso, seed) => {
+        seed()
+
+        expect(await run()).toBe(0)
+        expect(employeeRows).toHaveLength(1)
+      })
+
+      it.each<[string, Row]>([
+        ['se le asigna un negocio', { businessId: 'b1' }],
+        ['pierde la marca de anonimizada', { anonymizedAt: null }],
+      ])('no se borra si %s antes de la escritura', async (_caso, change) => {
+        const row = employeeRows[0]
+        recordsCount.mockImplementation(async (filter) => {
+          // La primera llamada es el recuento de conservados de la pasada.
+          if (filter?.employeeId) Object.assign(row, change)
+          return 0
+        })
+
+        expect(await run()).toBe(0)
+        expect(employeeRows).toHaveLength(1)
+      })
+    })
+
+    it('el reconciliador recibe el mismo instante con el que se calcula el corte', async () => {
+      await run()
+
+      expect(reconcileOrphanEmployees).toHaveBeenCalledWith(NOW)
     })
   })
 
