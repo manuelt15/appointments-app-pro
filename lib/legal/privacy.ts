@@ -3,7 +3,7 @@
  * Bump it when the notice changes so the accepted version stays on record.
  * The public notice (app/privacy/page.tsx) shows the matching "last updated" date.
  */
-export const PRIVACY_NOTICE_VERSION = '2026-12-10'
+export const PRIVACY_NOTICE_VERSION = '2026-12-24'
 
 /**
  * Short-lived, HttpOnly receipt bound to one Auth.js OAuth attempt.

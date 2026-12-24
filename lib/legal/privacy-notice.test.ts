@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { es } from '@/lib/i18n/dictionaries/es'
 import { en } from '@/lib/i18n/dictionaries/en'
+import { PRIVACY_NOTICE_VERSION } from './privacy'
 
 const CONTACT = '**manueltorres1512@gmail.com**'
 
@@ -24,9 +25,21 @@ describe('aviso de privacidad: lo que de verdad borra la cuenta', () => {
 
   it('pide descargar la copia antes, porque después no se recupera', () => {
     expect(es['privacy.rightsBody']).toContain('no hay forma de recuperarlo después')
-    expect(es['privacy.rightsBody']).toContain('descarga la copia en PDF antes')
+    expect(es['privacy.rightsBody']).toContain(
+      'así que, si necesitas conservar el registro de jornada, descárgalo antes: en Historial, mes a mes, con el botón «Registro de jornada». «Descargar PDF» usa los turnos tal como están ahora y no sirve como copia del registro. Los turnos terminados hoy pueden no aparecer hasta mañana. Para cualquier otro derecho',
+    )
+    expect(es['privacy.rightsBody']).not.toContain('descarga la copia en PDF antes')
     expect(en['privacy.rightsBody']).toContain('there is no way to recover it afterwards')
-    expect(en['privacy.rightsBody']).toContain('download the PDF copy first')
+    expect(en['privacy.rightsBody']).toContain(
+      'so if you need to keep the working-time record, download it first: in History, month by month, with the “Working-time record” button. “Download PDF” uses the shifts as they are now and is not a copy of the record. Shifts that ended today may not appear until tomorrow. For any other right',
+    )
+    expect(en['privacy.rightsBody']).not.toContain('download the PDF copy first')
+  })
+
+  it('lleva la fecha del último cambio, también en la versión que se acepta', () => {
+    expect(es['privacy.lastUpdated']).toBe('Última actualización: 24 de diciembre de 2026.')
+    expect(en['privacy.lastUpdated']).toBe('Last updated: 24 December 2026.')
+    expect(PRIVACY_NOTICE_VERSION).toBe('2026-12-24')
   })
 
   it('mantiene el correo de contacto para el resto de derechos', () => {

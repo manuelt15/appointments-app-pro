@@ -44,7 +44,7 @@ describe('/api/privacy-consent', () => {
   it('emite el ticket al abrir el aviso y vincula la aceptación al inicio OAuth', async () => {
     const opened = GET(opening())
     const { ticket, version } = await opened.json()
-    expect(version).toBe('2026-12-10')
+    expect(version).toBe('2026-12-24')
     expect(opened.headers.get('cache-control')).toBe('no-store')
     expect(opened.cookies.get(PRIVACY_NOTICE_TICKET_COOKIE)?.value).toBe(ticket)
 

@@ -276,7 +276,7 @@ export const en: typeof es = {
     'The data is stored with the providers needed to run the service: **Vercel** (application hosting), **MongoDB Atlas** (database) and **Resend** (sending email, once configured). If you sign in with Google or GitHub, that provider takes part in identifying you. All of them are established outside Spain, and the guarantee for their international transfers is detailed in the legal review. We do not sell personal data, we do not share it for advertising, and we do not use analytics or marketing trackers.',
   'privacy.rightsTitle': 'Your rights',
   'privacy.rightsBody':
-    'You have the right to access your data, rectify it, delete it, restrict its processing, object to it and request its portability. To delete your account, use **Delete account** in Settings: the business, its employees, its shifts (including past shifts), the working-time record and the API keys are deleted, and the session is closed on every device. It cannot be undone and there is no way to recover it afterwards, so if you need to keep the working-time record, download the PDF copy first. For any other right, write to **manueltorres1512@gmail.com**; we answer by email, normally within a month. Employees who appear in a schedule can use the same address.',
+    'You have the right to access your data, rectify it, delete it, restrict its processing, object to it and request its portability. To delete your account, use **Delete account** in Settings: the business, its employees, its shifts (including past shifts), the working-time record and the API keys are deleted, and the session is closed on every device. It cannot be undone and there is no way to recover it afterwards, so if you need to keep the working-time record, download it first: in History, month by month, with the “Working-time record” button. “Download PDF” uses the shifts as they are now and is not a copy of the record. Shifts that ended today may not appear until tomorrow. For any other right, write to **manueltorres1512@gmail.com**; we answer by email, normally within a month. Employees who appear in a schedule can use the same address.',
   'privacy.complaintTitle': 'Complaint to the AEPD',
   'privacy.complaintPrefix':
     'If you believe your data has not been handled correctly, you can file a complaint with the Spanish data protection authority, the Agencia Española de Protección de Datos (AEPD), at ',
@@ -286,7 +286,7 @@ export const en: typeof es = {
     'The text is written and the controller is identified, but nobody with legal training has reviewed it yet. That review has to happen before the service opens to the public. Until then, treat this page as a draft.',
   'privacy.healthBody':
     '**Health data.** The sick_leave shift type reveals that an employee is on sick leave, which is health data under GDPR art. 9. Legal basis: GDPR art. 9.2.b, carrying out the controller obligations and exercising its rights in the field of employment law, because the business needs to know who cannot cover a shift. Only the business account the employee belongs to can see it. The application does not ask for a medical certificate or diagnosis: the notes field is free text written by the business, and API keys used for planning receive the shifts without those notes.',
-  'privacy.lastUpdated': 'Last updated: 10 December 2026.',
+  'privacy.lastUpdated': 'Last updated: 24 December 2026.',
   'privacy.backPrefix': 'Back to ',
   'privacy.backLink': 'sign in',
   'privacy.backSuffix': '.',
