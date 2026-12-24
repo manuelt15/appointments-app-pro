@@ -393,7 +393,7 @@ describe('GET /api/cron/retention', () => {
       })
     })
 
-    it('el reconciliador recibe el mismo instante con el que se calcula el corte', async () => {
+    it('la limpieza de fichas huérfanas recibe el mismo instante que fija el plazo de la pasada', async () => {
       await run()
 
       expect(reconcileOrphanEmployees).toHaveBeenCalledWith(NOW)
