@@ -181,7 +181,7 @@ describe('cuenta huérfana: el negocio ya no existe', () => {
     const text = visibleText(body(''))
 
     expect(text).toContain('Descarga antes el registro de jornada')
-    expect(text).toContain('descárgalo antes en PDF')
+    expect(text).toContain('descárgalo antes: en Historial, mes a mes')
     expect(text).not.toContain('se fue con el negocio')
   })
 

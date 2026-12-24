@@ -197,7 +197,7 @@ export const es = {
     'La cuenta con la que entras no se toca. Si entras con Google, tu cuenta de Google sigue igual.',
   'settings.account.recordTitle': 'Descarga antes el registro de jornada',
   'settings.account.recordBody':
-    'El registro de jornada tiene que estar a disposición de tu plantilla y de la Inspección de Trabajo. Al borrar la cuenta desaparece de aquí, así que descárgalo antes en PDF.',
+    'El registro de jornada tiene que estar a disposición de tu plantilla y de la Inspección de Trabajo. Al borrar la cuenta desaparece de aquí, así que descárgalo antes: en Historial, mes a mes, con el botón «Registro de jornada». Los turnos terminados hoy pueden no aparecer hasta mañana.',
   'settings.account.recordLink': 'Ir al historial para descargarlo',
   // Sin negocio no hay historial ni exportación: el aviso normal mandaría a
   // descargar un PDF que ya no existe.

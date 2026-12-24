@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight, FileDown } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ClipboardList, FileDown } from 'lucide-react'
 import moment from 'moment-timezone'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -25,6 +25,7 @@ import { shiftTypeKey, SHIFT_TYPE_KEYS } from '@/lib/shifts/labels'
 import { collectPaginatedResults } from '@/lib/shifts/pagination'
 import { cn } from '@/lib/utils'
 import type { Shift, ShiftType } from '@/types'
+import { downloadHistoryRecord } from './history-record-download'
 
 export interface HistoryEmployee {
   _id: string
@@ -45,6 +46,15 @@ const ALL = 'all'
 const SHIFT_TYPES = Object.keys(SHIFT_TYPE_KEYS) as ShiftType[]
 const YEARS_BACK = 10
 
+function savePdf(bytes: Uint8Array, filename: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 export default function ScheduleHistory({ businessName, timeZone, employees, currentYear, currentMonth }: Props) {
   const { locale, t } = useLocale()
   const [year, setYear] = useState(currentYear)
@@ -56,6 +66,7 @@ export default function ScheduleHistory({ businessName, timeZone, employees, cur
   const [employeeFilter, setEmployeeFilter] = useState(ALL)
   const [typeFilter, setTypeFilter] = useState<ShiftType | typeof ALL>(ALL)
   const [downloading, setDownloading] = useState(false)
+  const [downloadingRecord, setDownloadingRecord] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -179,17 +190,29 @@ export default function ScheduleHistory({ businessName, timeZone, employees, cur
           notes: shift.notes ?? '',
         })),
       })
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `history-${year}-${String(month + 1).padStart(2, '0')}.pdf`
-      link.click()
-      URL.revokeObjectURL(url)
+      savePdf(bytes, `history-${year}-${String(month + 1).padStart(2, '0')}.pdf`)
     } catch (pdfError) {
       toast.error(pdfError instanceof Error ? pdfError.message : t('history.pdfError'))
     } finally {
       setDownloading(false)
     }
+  }
+
+  async function downloadRecord() {
+    setDownloadingRecord(true)
+    await downloadHistoryRecord({
+      year,
+      month,
+      locale,
+      businessName,
+      monthLabel,
+      timeZone,
+      employees,
+      save: savePdf,
+      notifyEmpty: (message) => toast.info(message),
+      notifyError: (message) => toast.error(message),
+    })
+    setDownloadingRecord(false)
   }
 
   return (
@@ -258,71 +281,84 @@ export default function ScheduleHistory({ businessName, timeZone, employees, cur
         </div>
       </section>
 
+      {/* Fuera de la condición del error: el registro de jornada no depende de la carga de turnos. */}
+      <section aria-labelledby="month-heading" className="space-y-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 id="month-heading" className="text-lg font-semibold tracking-[-0.01em]">{monthLabel}</h2>
+              {!error && (
+                <Button type="button" variant="outline" size="sm" onClick={downloadPdf} disabled={loading || downloading}>
+                  <FileDown />{t(downloading ? 'history.preparing' : 'history.downloadPdf')}
+                </Button>
+              )}
+              <Button type="button" variant="outline" size="sm" onClick={downloadRecord} disabled={downloadingRecord}>
+                <ClipboardList />{t(downloadingRecord ? 'history.preparing' : 'history.recordDownload')}
+              </Button>
+            </div>
+            <p className="max-w-md text-xs text-body">{t('history.recordHint')}</p>
+          </div>
+          {!error && (
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="history-employee" className="text-xs text-body">{t('history.employee')}</Label>
+                <Select value={employeeFilter} onValueChange={setEmployeeFilter}>
+                  <SelectTrigger id="history-employee" className="w-48">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    <SelectItem value={ALL}>{t('history.allEmployees')}</SelectItem>
+                    {employees.map((employee) => (
+                      <SelectItem key={employee._id} value={employee._id}>
+                        {employee.fullName}{employee.isActive ? '' : ` (${t('employees.inactiveLower')})`}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="history-type" className="text-xs text-body">{t('history.type')}</Label>
+                <Select value={typeFilter} onValueChange={(value) => setTypeFilter(value as ShiftType | typeof ALL)}>
+                  <SelectTrigger id="history-type" className="w-36">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    <SelectItem value={ALL}>{t('history.allTypes')}</SelectItem>
+                    {SHIFT_TYPES.map((type) => (
+                      <SelectItem key={type} value={type}>{t(shiftTypeKey(type))}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <label className="flex h-10 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={onlyWorked}
+                  onChange={(event) => setOnlyWorked(event.target.checked)}
+                  className="size-4 accent-foreground"
+                />
+                {t('history.onlyWorked')}
+              </label>
+            </div>
+          )}
+        </div>
+
+        {!error && (
+          <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {summaryTiles.map((tile) => (
+              <div key={tile.label} className="rounded-md border bg-card p-4">
+                <dt className="text-xs text-body">{tile.label}</dt>
+                <dd className="mt-1 text-2xl font-semibold tracking-[-0.02em] tabular-nums">{loading ? '…' : tile.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </section>
+
       {error ? (
         <div className="rounded-md border bg-card p-6 text-sm text-body" role="alert">{error}</div>
       ) : (
         <>
-          <section aria-labelledby="month-heading" className="space-y-3">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-              <div className="flex items-center gap-3">
-                <h2 id="month-heading" className="text-lg font-semibold tracking-[-0.01em]">{monthLabel}</h2>
-                <Button type="button" variant="outline" size="sm" onClick={downloadPdf} disabled={loading || downloading}>
-                  <FileDown />{t(downloading ? 'history.preparing' : 'history.downloadPdf')}
-                </Button>
-              </div>
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="space-y-1">
-                  <Label htmlFor="history-employee" className="text-xs text-body">{t('history.employee')}</Label>
-                  <Select value={employeeFilter} onValueChange={setEmployeeFilter}>
-                    <SelectTrigger id="history-employee" className="w-48">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent position="popper">
-                      <SelectItem value={ALL}>{t('history.allEmployees')}</SelectItem>
-                      {employees.map((employee) => (
-                        <SelectItem key={employee._id} value={employee._id}>
-                          {employee.fullName}{employee.isActive ? '' : ` (${t('employees.inactiveLower')})`}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="history-type" className="text-xs text-body">{t('history.type')}</Label>
-                  <Select value={typeFilter} onValueChange={(value) => setTypeFilter(value as ShiftType | typeof ALL)}>
-                    <SelectTrigger id="history-type" className="w-36">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent position="popper">
-                      <SelectItem value={ALL}>{t('history.allTypes')}</SelectItem>
-                      {SHIFT_TYPES.map((type) => (
-                        <SelectItem key={type} value={type}>{t(shiftTypeKey(type))}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <label className="flex h-10 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={onlyWorked}
-                    onChange={(event) => setOnlyWorked(event.target.checked)}
-                    className="size-4 accent-foreground"
-                  />
-                  {t('history.onlyWorked')}
-                </label>
-              </div>
-            </div>
-
-            <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              {summaryTiles.map((tile) => (
-                <div key={tile.label} className="rounded-md border bg-card p-4">
-                  <dt className="text-xs text-body">{tile.label}</dt>
-                  <dd className="mt-1 text-2xl font-semibold tracking-[-0.02em] tabular-nums">{loading ? '…' : tile.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-
           <section aria-labelledby="employees-heading" className="space-y-3">
             <h2 id="employees-heading" className="text-sm font-semibold">{t('history.byEmployee')}</h2>
             <div className="overflow-x-auto rounded-md border bg-card">

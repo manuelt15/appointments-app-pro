@@ -199,7 +199,7 @@ export const en: typeof es = {
     'The account you sign in with stays untouched. If you sign in with Google, your Google account stays as it is.',
   'settings.account.recordTitle': 'Download the working-time record first',
   'settings.account.recordBody':
-    'The working-time record has to stay available to your staff and to the Labour Inspectorate. It disappears from here when you delete the account, so download it as a PDF first.',
+    'The working-time record has to stay available to your staff and to the Labour Inspectorate. It disappears from here when you delete the account, so download it first: in History, month by month, with the “Working-time record” button. Shifts that ended today may not appear until tomorrow.',
   'settings.account.recordLink': 'Go to the history to download it',
   'settings.account.recordNoBusiness': 'This account does not have a business or a working-time record yet.',
   'settings.account.recordOrphan':
