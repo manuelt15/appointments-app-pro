@@ -65,11 +65,15 @@ export async function resolveAuth(request: NextRequest): Promise<AuthContext | n
     // lastUsedAt is bookkeeping, not security: writing it on every request
     // turned reads into writes. Only a write refreshes it, at most once a minute.
     const isWrite = !READ_METHODS.has(request.method.toUpperCase())
-    if (
-      isWrite &&
-      (!keyRow.lastUsedAt || Date.now() - keyRow.lastUsedAt.getTime() > LAST_USED_THROTTLE_MS)
-    ) {
-      await ApiKey.updateOne({ _id: keyRow._id }, { $set: { lastUsedAt: new Date() } })
+    const now = new Date()
+    const cutoff = new Date(now.getTime() - LAST_USED_THROTTLE_MS)
+    if (isWrite && (!keyRow.lastUsedAt || keyRow.lastUsedAt < cutoff)) {
+      // La condición viaja con la escritura: entre peticiones simultáneas que
+      // leyeron la misma marca, solo una la actualiza. Las demás autentican igual.
+      await ApiKey.updateOne(
+        { _id: keyRow._id, $or: [{ lastUsedAt: null }, { lastUsedAt: { $lt: cutoff } }] },
+        { $set: { lastUsedAt: now } },
+      )
     }
     return { businessId: keyRow.businessId, authType: 'api_key' }
   }
