@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { ObjectId } from 'mongodb'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const shiftsFind = vi.fn()
@@ -55,7 +55,32 @@ const request = (authorization?: string) =>
     headers: authorization ? { authorization } : {},
   })
 
-const employee = (id: string) => ({ _id: { toString: () => id } })
+const employee = (id: string) => ({ _id: { toString: () => id }, businessId: 'b1' })
+
+// Doble de una colección que APLICA el filtro (igualdad, `$regex`, `$gte` y
+// `$ne: null`): si la consulta olvida el negocio, la identidad o la fecha, el
+// resultado cambia y el caso se pone rojo.
+type Row = Record<string, unknown>
+const matches = (row: Row, filter: Record<string, unknown>) =>
+  Object.entries(filter).every(([field, expected]) => {
+    const actual = row[field]
+    if (typeof expected !== 'object' || expected === null || !Object.keys(expected).some((k) => k.startsWith('$'))) {
+      return actual === expected
+    }
+    const { $regex, $options, $gte, $ne, ...unknown } = expected as {
+      $regex?: string
+      $options?: string
+      $gte?: Date
+      $ne?: null
+    }
+    if (Object.keys(unknown).length > 0) throw new Error(`Operador sin simular: ${Object.keys(unknown)}`)
+    if ($regex !== undefined && !(typeof actual === 'string' && new RegExp($regex, $options).test(actual))) return false
+    if ($gte !== undefined && !((actual as Date) >= $gte)) return false
+    if ($ne !== undefined && (actual ?? null) === $ne) return false
+    return true
+  })
+const countIn = (rows: Row[]) => async (filter: Record<string, unknown> = {}) =>
+  rows.filter((row) => matches(row, filter)).length
 
 const closedShift = () => ({
   _id: '507f1f77bcf86cd799439091',
@@ -99,6 +124,7 @@ describe('GET /api/cron/retention', () => {
     recordsDeleteMany.mockResolvedValue({ deletedCount: 0 })
     recordsCount.mockResolvedValue(0)
     employeesFind.mockReturnValue(cursor([]))
+    employeesDeleteOne.mockResolvedValue({ deletedCount: 1 })
     recordsDistinct.mockResolvedValue([])
     businessesFind.mockReturnValue(cursor([]))
     finishPendingDeletions.mockResolvedValue({ completed: [], pending: [] })
@@ -229,6 +255,94 @@ describe('GET /api/cron/retention', () => {
     await GET(request('Bearer secreto-de-prueba'))
 
     expect(employeesDeleteOne).not.toHaveBeenCalled()
+  })
+
+  describe('ficha anonimizada con copias cerradas vigentes', () => {
+    // appointments-app-pro-2026-12-24-002, parte A: el turno vivo se puede
+    // reasignar o borrar; la copia cerrada sigue siendo de quien la trabajó.
+    const ID = 'aaaabbbbccccddddeeeeffff'
+    const NOW = new Date('2026-12-24T03:00:00.000Z')
+    const CUTOFF = new Date('2022-12-24T03:00:00.000Z')
+    const WITHIN = new Date('2023-06-01T17:00:00.000Z')
+    const EXPIRED = new Date(CUTOFF.getTime() - 1)
+
+    let shiftRows: Row[]
+    let recordRows: Row[]
+    let employeeRows: Row[]
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(NOW)
+      shiftRows = []
+      recordRows = []
+      employeeRows = [{ _id: { toString: () => ID }, businessId: 'b1', anonymizedAt: NOW }]
+      employeesFind.mockImplementation(() => cursor([...employeeRows]))
+      shiftsCount.mockImplementation((filter) => countIn(shiftRows)(filter))
+      recordsCount.mockImplementation((filter) => countIn(recordRows)(filter))
+      employeesDeleteOne.mockImplementation(async (filter) => {
+        const index = employeeRows.findIndex((row) => matches(row, filter))
+        if (index < 0) return { deletedCount: 0 }
+        employeeRows.splice(index, 1)
+        return { deletedCount: 1 }
+      })
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const run = async () => (await (await GET(request('Bearer secreto-de-prueba'))).json()).data.deletedEmployees
+
+    it.each<[string, () => void]>([
+      ['un turno vivo propio', () => shiftRows.push({ businessId: 'b1', employeeId: ID })],
+      ['un turno vivo con el id antiguo en mayúsculas', () => shiftRows.push({ businessId: 'b1', employeeId: ID.toUpperCase() })],
+      ['una copia vigente aunque el turno vivo ya sea de otro', () => {
+        shiftRows.push({ businessId: 'b1', employeeId: '111122223333444455556666' })
+        recordRows.push({ businessId: 'b1', employeeId: ID, endTime: WITHIN })
+      }],
+      ['una copia vigente con el id antiguo en mayúsculas', () => recordRows.push({ businessId: 'b1', employeeId: ID.toUpperCase(), endTime: WITHIN })],
+      ['una copia que acaba justo en el corte', () => recordRows.push({ businessId: 'b1', employeeId: ID, endTime: CUTOFF })],
+    ])('no la borra si queda %s', async (_caso, seed) => {
+      seed()
+
+      expect(await run()).toBe(0)
+      expect(employeeRows).toHaveLength(1)
+    })
+
+    it('la borra cuando vence la última copia, aunque otro negocio tenga referencias al mismo id', async () => {
+      recordRows.push(
+        { businessId: 'b1', employeeId: ID, endTime: EXPIRED },
+        { businessId: 'b2', employeeId: ID, endTime: WITHIN },
+      )
+      shiftRows.push({ businessId: 'b2', employeeId: ID })
+
+      expect(await run()).toBe(1)
+      expect(employeeRows).toEqual([])
+    })
+
+    it('solo cuenta lo que de verdad se ha borrado', async () => {
+      employeesDeleteOne.mockResolvedValue({ deletedCount: 0 })
+
+      expect(await run()).toBe(0)
+    })
+
+    it('no borra la ficha que ha dejado de estar anonimizada entre la lectura y el borrado', async () => {
+      const row = employeeRows[0]
+      shiftsCount.mockImplementation(async () => {
+        row.anonymizedAt = null
+        return 0
+      })
+
+      expect(await run()).toBe(0)
+      expect(employeeRows).toHaveLength(1)
+    })
+
+    it('sin negocio en la ficha no puede comprobar sus copias y la conserva', async () => {
+      delete employeeRows[0].businessId
+
+      expect(await run()).toBe(0)
+      expect(employeesDeleteOne).not.toHaveBeenCalled()
+    })
   })
 
   it('termina las supresiones pendientes en la misma pasada y las cuenta', async () => {

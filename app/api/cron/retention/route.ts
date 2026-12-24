@@ -81,18 +81,28 @@ export async function GET(request: NextRequest) {
       `${orphanRecordsPurged} registros de negocios borrados`,
   )
 
-  // La ficha anonimizada se queda mientras tenga turnos, porque el historial sigue
-  // siendo legible. Cuando se va el último turno, se va el nombre con él.
+  // La ficha anonimizada se queda mientras tenga turnos o copias cerradas dentro
+  // del plazo en su negocio: un turno se puede reasignar o borrar, y la copia
+  // sigue siendo de quien lo trabajó. Cuando vence la última referencia, se va el
+  // nombre con ella.
   const candidates = await employees.find(anonymizedEmployeeFilter()).toArray()
   let deletedEmployees = 0
   for (const employee of candidates) {
-    const remaining = await shifts.countDocuments({
-      employeeId: canonicalEmployeeId(employee._id.toString()),
-    })
-    if (remaining === 0) {
-      await employees.deleteOne({ _id: employee._id })
-      deletedEmployees += 1
+    // Sin negocio no se pueden comprobar sus referencias: se conserva.
+    if (!employee.businessId) continue
+    // Las filas antiguas pueden guardar el id en mayúsculas.
+    const reference = {
+      businessId: String(employee.businessId),
+      employeeId: { $regex: `^${canonicalEmployeeId(employee._id.toString())}$`, $options: 'i' },
     }
+    if ((await shifts.countDocuments(reference)) > 0) continue
+    if ((await records.countDocuments({ ...reference, endTime: { $gte: cutoff } })) > 0) continue
+    const { deletedCount } = await employees.deleteOne({
+      _id: employee._id,
+      businessId: employee.businessId,
+      ...anonymizedEmployeeFilter(),
+    })
+    deletedEmployees += deletedCount
   }
 
   // Las cuentas marcadas en supresión quedaron sin acceso pero con la identidad
