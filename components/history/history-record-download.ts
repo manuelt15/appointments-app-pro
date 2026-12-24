@@ -1,12 +1,39 @@
 import type { Locale } from '@/lib/i18n/locales'
 import { t } from '@/lib/i18n/translate'
-import { collectPaginatedResults } from '@/lib/shifts/pagination'
 
 interface HistoryRecordRow {
   id: string
   employeeId: string
   startTime: string
   endTime: string
+}
+
+/** El mismo tope que la ruta: por encima no hay registro que dar por completo. */
+const MAX_RECORDS = 10_000
+
+const isText = (value: unknown) => typeof value === 'string' && value !== ''
+
+/** Instante tal como lo serializa la ruta; uno inexistente no sobrevive a la vuelta. */
+function isInstant(value: unknown) {
+  if (typeof value !== 'string') return false
+  const time = Date.parse(value)
+  return !Number.isNaN(time) && new Date(time).toISOString() === value
+}
+
+/** Lee el sobre de éxito entero o lanza: ninguna fila dudosa llega al PDF. */
+function parseRecords(body: unknown): HistoryRecordRow[] {
+  const { success, data } = (body ?? {}) as { success?: unknown; data?: unknown }
+  if (success !== true || !Array.isArray(data) || data.length > MAX_RECORDS) throw new Error('records: respuesta')
+
+  const ids = new Set<string>()
+  for (const row of data as (Partial<HistoryRecordRow> | null)[]) {
+    if (!row || !isText(row.id) || !isText(row.employeeId) || !isInstant(row.startTime) || !isInstant(row.endTime)) {
+      throw new Error('records: fila')
+    }
+    ids.add(row.id!)
+  }
+  if (ids.size !== data.length) throw new Error('records: id repetido')
+  return data as HistoryRecordRow[]
 }
 
 export interface HistoryRecordDownloadInput {
@@ -32,13 +59,9 @@ export async function downloadHistoryRecord(input: HistoryRecordDownloadInput) {
   const month = `${input.year}-${String(input.month + 1).padStart(2, '0')}`
 
   try {
-    const results = await collectPaginatedResults<HistoryRecordRow>(async (page) => {
-      const params = new URLSearchParams({ month, limit: '200', page: String(page) })
-      const response = await fetch(`/api/history/records?${params}`)
-      if (!response.ok) throw new Error(`records ${response.status}`)
-      return response.json()
-    })
-    const records = [...new Map(results.map((record) => [record.id, record])).values()]
+    const response = await fetch(`/api/history/records?month=${month}`, { cache: 'no-store' })
+    if (!response.ok) throw new Error(`records ${response.status}`)
+    const records = parseRecords(await response.json())
     if (records.length === 0) {
       input.notifyEmpty(t(locale, 'history.recordEmpty', { month: input.monthLabel }))
       return

@@ -23,33 +23,30 @@ vi.mock('@/lib/mongodb/models/Shift', () => ({
   Shift: {
     db: {
       db: {
-        collection: () => {
-          const matching = (filter: Row) => db.records.filter((row) => {
+        collection: () => ({
+          find: (filter: Row) => {
             const { startTime, endTime } = filter as { startTime: { $lt: Date }; endTime: { $gt: Date; $gte: Date } }
-            const start = (row.startTime as Date).getTime()
-            const end = (row.endTime as Date).getTime()
-            return row.businessId === filter.businessId
-              && start < startTime.$lt.getTime() && end > endTime.$gt.getTime() && end >= endTime.$gte.getTime()
-          })
-          return {
-            find: (filter: Row) => {
-              let rows = matching(filter)
-              const cursor = {
-                sort: () => {
-                  rows = [...rows].sort((a, b) =>
-                    (a.startTime as Date).getTime() - (b.startTime as Date).getTime()
-                    || String(a._id).localeCompare(String(b._id)))
-                  return cursor
-                },
-                skip: (count: number) => { rows = rows.slice(count); return cursor },
-                limit: (count: number) => { rows = rows.slice(0, count); return cursor },
-                toArray: async () => rows,
-              }
-              return cursor
-            },
-            countDocuments: async (filter: Row) => matching(filter).length,
-          }
-        },
+            let rows = db.records.filter((row) => {
+              const start = (row.startTime as Date).getTime()
+              const end = (row.endTime as Date).getTime()
+              return row.businessId === filter.businessId
+                && start < startTime.$lt.getTime() && end > endTime.$gt.getTime() && end >= endTime.$gte.getTime()
+            })
+            const cursor = {
+              sort: () => {
+                rows = [...rows].sort((a, b) =>
+                  (a.startTime as Date).getTime() - (b.startTime as Date).getTime()
+                  || String(a._id).localeCompare(String(b._id)))
+                return cursor
+              },
+              skip: (count: number) => { rows = rows.slice(count); return cursor },
+              limit: (count: number) => { rows = rows.slice(0, count); return cursor },
+              toArray: async () => rows,
+            }
+            return cursor
+          },
+          countDocuments: async () => db.records.length,
+        }),
       },
     },
   },
@@ -66,8 +63,6 @@ function record(id: string, employeeId: string, start: string, end: string, extr
 }
 
 const requested: string[] = []
-let failingPage = 0
-let overlap = false
 
 async function serve(url: string) {
   requested.push(url)
@@ -76,14 +71,16 @@ async function serve(url: string) {
   if (parsed.pathname === '/api/shifts') {
     return Response.json({ data: db.shifts, meta: { total: db.shifts.length, page: 1, limit: 200 } })
   }
-  const page = Number(parsed.searchParams.get('page'))
-  if (page === failingPage) return Response.json({ success: false, error: 'boom' }, { status: 500 })
-  const response = await GET(new NextRequest(parsed))
-  if (!overlap || page === 1) return response
-  // Un alta entre dos paginas desplaza las filas: la segunda repite la ultima de la primera.
-  const body = await response.json()
-  const first = await (await GET(new NextRequest(new URL(url.replace(`page=${page}`, 'page=1'), 'http://localhost')))).json()
-  return Response.json({ ...body, data: [first.data[first.data.length - 1], ...body.data] })
+  return GET(new NextRequest(parsed))
+}
+
+/** Sustituye la respuesta del registro; el resto de peticiones sigue igual. */
+function recordsAnswer(response: () => Response) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (!url.startsWith('/api/history/records')) return serve(url)
+    requested.push(url)
+    return response()
+  }))
 }
 
 const save = vi.fn<HistoryRecordDownloadInput['save']>()
@@ -120,8 +117,6 @@ beforeEach(() => {
   db.records = [record('r1', ORIGINAL, '2026-09-10T07:00:00Z', '2026-09-10T15:00:00Z')]
   db.shifts = []
   requested.length = 0
-  failingPage = 0
-  overlap = false
   save.mockReset()
   notifyEmpty.mockReset()
   notifyError.mockReset()
@@ -150,9 +145,10 @@ describe('descarga del registro de jornada', () => {
     expect(requested.some((url) => url.startsWith('/api/shifts'))).toBe(false)
   })
 
-  it('guarda el fichero con el mes pedido', async () => {
+  it('pide el mes una sola vez, sin paginar ni caché, y guarda el fichero', async () => {
     await download()
-    expect(requested).toEqual(['/api/history/records?month=2026-09&limit=200&page=1'])
+    expect(requested.filter((url) => url.startsWith('/api/'))).toEqual(['/api/history/records?month=2026-09'])
+    expect(fetch).toHaveBeenCalledWith('/api/history/records?month=2026-09', { cache: 'no-store' })
     expect(save.mock.calls[0]?.[1]).toBe('registro-jornada-2026-09.pdf')
     expect(notifyEmpty).not.toHaveBeenCalled()
     expect(notifyError).not.toHaveBeenCalled()
@@ -177,20 +173,65 @@ describe('descarga del registro de jornada', () => {
     expect((await saved()).join('\n')).not.toMatch(/diagnostico|sick_leave|Baja|Horas|\b8 h\b|Total/)
   })
 
-  it('con más de 200 registros pide todas las páginas y no pierde ni repite, aunque se solapen', async () => {
-    db.records = Array.from({ length: 250 }, (_, index) => record(
-      String(index).padStart(3, '0'),
-      `id-${String(index).padStart(3, '0')}`,
+  /** `count` registros de septiembre, cada uno de una persona distinta. */
+  function people(count: number) {
+    db.records = Array.from({ length: count }, (_, index) => record(
+      String(index).padStart(5, '0'),
+      `id-${String(index).padStart(5, '0')}`,
       '2026-09-10T07:00:00Z',
       '2026-09-10T15:00:00Z',
     ))
-    overlap = true
-    const employees = db.records.map((row) => ({ _id: row.employeeId as string, fullName: `Persona ${row._id}` }))
+    return db.records.map((row) => ({ _id: row.employeeId as string, fullName: `Persona ${row._id}` }))
+  }
+
+  it.each([201, 10_000])('con %i registros los imprime todos, en orden y sin repetir', async (count) => {
+    const employees = people(count)
     await download({ employees })
 
-    expect(requested).toHaveLength(2)
+    expect(requested.filter((url) => url.startsWith('/api/'))).toHaveLength(1)
     expect((await saved()).filter((line) => line.startsWith('Persona '))).toEqual(employees.map((e) => e.fullName))
+  }, 30_000)
+
+  const failed = () => {
+    expect(save).not.toHaveBeenCalled()
+    expect(notifyEmpty).not.toHaveBeenCalled()
+    expect(notifyError).toHaveBeenCalledExactlyOnceWith('No se ha podido descargar el registro de jornada.')
+    expect(requested.some((url) => url.startsWith('/api/shifts'))).toBe(false)
+  }
+
+  it('con 10.001 registros no guarda nada', async () => {
+    await download({ employees: people(10_001) })
+    failed()
+  }, 30_000)
+
+  it.each([401, 422, 500])('una respuesta %i no guarda nada ni recurre a los turnos', async (status) => {
+    recordsAnswer(() => Response.json({ success: false, error: 'boom' }, { status }))
+    await download()
+    failed()
   })
+
+  const row = { id: 'r1', employeeId: ORIGINAL, startTime: '2026-09-10T07:00:00.000Z', endTime: '2026-09-10T15:00:00.000Z' }
+  const ok = (data: unknown) => ({ success: true, data })
+
+  it.each([
+    ['no es JSON', 'no'],
+    ['es nulo', null],
+    ['no dice que fue bien', { data: [row] }],
+    ['dice que fue mal', { success: false, data: [] }],
+    ['no trae lista', ok({ rows: [row] })],
+    ['trae una fila nula', ok([row, null])],
+    ['trae una fila sin id', ok([{ ...row, id: undefined }])],
+    ['trae una fila sin empleado', ok([{ ...row, employeeId: 7 }])],
+    ['trae un inicio inválido', ok([{ ...row, startTime: 'ayer' }])],
+    ['trae un fin que no existe', ok([{ ...row, endTime: '2026-02-30T15:00:00.000Z' }])],
+    ['trae un fin nulo', ok([{ ...row, endTime: null }])],
+    ['repite un id', ok([row, row])],
+    ['se pasa de filas', ok(Array.from({ length: 10_001 }, (_, index) => ({ ...row, id: String(index) })))],
+  ])('un 200 que %s no guarda nada', async (_, body) => {
+    recordsAnswer(() => body === 'no' ? new Response('<html>') : Response.json(body))
+    await download()
+    failed()
+  }, 30_000)
 
   it('un mes sin registros avisa y no genera ni guarda nada', async () => {
     db.records = []
@@ -200,18 +241,6 @@ describe('descarga del registro de jornada', () => {
     expect(notifyEmpty).toHaveBeenCalledWith('No hay registros cerrados en septiembre 2026.')
     expect(save).not.toHaveBeenCalled()
     expect(requested.some((url) => url.startsWith('/api/shifts'))).toBe(false)
-  })
-
-  it('si falla la segunda página falla entera, sin PDF parcial y sin recurrir a los turnos', async () => {
-    db.records = Array.from({ length: 250 }, (_, index) =>
-      record(String(index).padStart(3, '0'), ORIGINAL, '2026-09-10T07:00:00Z', '2026-09-10T15:00:00Z'))
-    failingPage = 2
-    await download()
-
-    expect(requested).toHaveLength(2)
-    expect(requested.every((url) => url.startsWith('/api/history/records?'))).toBe(true)
-    expect(save).not.toHaveBeenCalled()
-    expect(notifyError).toHaveBeenCalledWith('No se ha podido descargar el registro de jornada.')
   })
 
   it('un fallo de red se cuenta con el texto propio, en el idioma de la sesión', async () => {
