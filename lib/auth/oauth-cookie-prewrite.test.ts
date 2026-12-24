@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-// Regresión de appointments-app-pro-2026-12-24-001: un retorno OAuth con cookie
+// Regresión: un retorno OAuth con cookie
 // de sesión se descarta, pero Auth.js ya había llamado a `createUser` o
 // `linkAccount` antes de que el callback `jwt` pudiera negarse. Aquí corren el
 // handler de la ruta, `auth.ts` y Auth.js de verdad; solo se simulan el

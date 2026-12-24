@@ -261,8 +261,8 @@ describe('GET /api/cron/retention', () => {
   })
 
   describe('ficha anonimizada con copias cerradas vigentes', () => {
-    // appointments-app-pro-2026-12-24-002, parte A: el turno vivo se puede
-    // reasignar o borrar; la copia cerrada sigue siendo de quien la trabajó.
+    // El turno vivo se puede reasignar o borrar; la copia cerrada sigue siendo de
+    // quien la trabajó.
     const ID = 'aaaabbbbccccddddeeeeffff'
     const NOW = new Date('2026-12-24T03:00:00.000Z')
     const CUTOFF = new Date('2022-12-24T03:00:00.000Z')
