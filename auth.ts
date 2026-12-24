@@ -1,10 +1,10 @@
-import NextAuth, { type Session } from 'next-auth'
+import NextAuth from 'next-auth'
 import Google from 'next-auth/providers/google'
 import GitHub from 'next-auth/providers/github'
 import { MongoDBAdapter } from '@auth/mongodb-adapter'
 import { connectMongoClient } from '@/lib/mongodb/client'
 import { consumePrivacyConsent, enforcePrivacyAtSignUp } from '@/lib/legal/oauth-consent'
-import { jwtWithExistenceCheck, sessionWithAuthAge, hasRecentAuthentication, userStillExists } from '@/lib/auth/session-user'
+import { jwtWithExistenceCheck, sessionWithAuthAge, userStillExists } from '@/lib/auth/session-user'
 import { revokeSessionOnSignOut } from '@/lib/auth/revoked-sessions'
 import { markFreshSignup, consumeFreshSignup } from '@/lib/auth/fresh-signups'
 import { sessionCookiePresent, sessionCookieNames, sessionCookieClearing } from '@/lib/auth/session-cookie'
@@ -15,21 +15,16 @@ import { authConfig } from './auth.config'
 const adapter = MongoDBAdapter(connectMongoClient)
 
 // Alta inicial con proveedor: Auth.js llama a `createUser` y enseguida a
-// `linkAccount`, y es la única vinculación que puede hacerse sin una sesión
-// viva previa. La marca va ligada al intento OAuth (usuario + proveedor +
-// `state` de `privacyOAuthAttempt`, que fija la ruta de callback), es de un
-// solo uso, caduca y se purga (lib/auth/fresh-signups.ts). `createUser` no
-// recibe el `providerAccountId`, así que no entra en la clave. Cualquier otra
-// vinculación es un cambio de credenciales de una cuenta existente y exige una
-// sesión viva (no revocada ni caducada) del mismo usuario y entrada reciente.
+// `linkAccount`, y es la ÚNICA vinculación permitida. La marca va ligada al
+// intento OAuth (usuario + proveedor + `state` de `privacyOAuthAttempt`, que
+// fija la ruta de callback), es de un solo uso, caduca y se purga
+// (lib/auth/fresh-signups.ts). `createUser` no recibe el `providerAccountId`,
+// así que no entra en la clave. Vincular un proveedor a una cuenta que ya
+// existía se rechaza siempre, haya o no sesión: la app no tiene esa función.
 function signupAttempt(userId: string, provider?: string) {
   const attempt = privacyOAuthAttempt.getStore()
   if (!attempt || (provider !== undefined && provider !== attempt.provider)) return null
   return { userId, provider: attempt.provider, state: attempt.state }
-}
-
-async function readCurrentSession(): Promise<Session | null> {
-  return auth()
 }
 
 // Login OAuth con cookie de sesión presente = SIN sesión (decisión de Manuel,
@@ -41,7 +36,9 @@ async function readCurrentSession(): Promise<Session | null> {
 // cookie (`@auth/core/lib/actions/callback/handle-login.js:34–40`, que lee la
 // cabecera original con su parser y se queda con la PRIMERA aparición de un
 // nombre repetido) y no hay forma fiable de saber cuál de varias cookies
-// eligió. Por eso aquí no se elige ni se conserva nada: se mira la cabecera
+// eligió. Se comprueba en `signIn`, que Auth.js llama tras validar el retorno y
+// ANTES de crear o vincular nada, y otra vez en `jwt` como respaldo.
+// Por eso aquí no se elige ni se conserva nada: se mira la cabecera
 // `cookie` CRUDA (sin decodificar, sin `cookies()` de Next que pisa los
 // repetidos, sin depender del protocolo) y, si hay cualquier cookie de sesión,
 // se devuelve `null` y se borran todas para que el segundo intento entre normal.
@@ -85,25 +82,24 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       const attempt = signupAttempt(account.userId, account.provider)
       if (!(attempt && consumeFreshSignup(attempt))) {
-        // Vinculación a una cuenta que ya existía. Auth.js decide el vínculo con
-        // el JWT de la cookie decodificado directamente, sin pasar por el
-        // callback `jwt`: aquí se vuelve a pasar por `auth()`, que sí lo hace, y
-        // una cookie revocada, caducada o sin `sid` da `null` y NO vale. Antes
-        // un `null` permitía vincular.
-        const previous = (await readCurrentSession())?.user
-        if (previous?.id !== account.userId || !hasRecentAuthentication(previous.authAt)) {
-          throw new Error('A recent sign-in is required to link an account')
-        }
+        throw new Error('A recent sign-in is required to link an account')
       }
       return (await adapter.linkAccount!(account)) ?? null
     },
   },
   callbacks: {
     ...authConfig.callbacks,
-    // Blocks the sign-up of a new OAuth account until the notice is accepted,
-    // without touching existing accounts. Needs the database, so it cannot live
-    // in auth.config.ts, which the edge proxy also loads.
-    signIn: enforcePrivacyAtSignUp,
+    // Un retorno OAuth con cookie de sesión se corta aquí, antes de que Auth.js
+    // escriba nada. Después, bloquea el alta de una cuenta OAuth nueva hasta
+    // aceptar el aviso, sin tocar las existentes. Needs the database, so it
+    // cannot live in auth.config.ts, which the edge proxy also loads.
+    async signIn(params) {
+      const provider = params.account?.provider
+      if ((provider === 'google' || provider === 'github') && (await oauthLoginBlockedBySessionCookie())) {
+        return authConfig.pages.signIn
+      }
+      return enforcePrivacyAtSignUp(params)
+    },
     // Replaces the jwt callback from auth.config.ts (the one the edge proxy keeps
     // using, database-free): the session is a JWT, so deleting the account has to
     // invalidate any token already issued by checking the user still exists here,

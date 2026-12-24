@@ -4,9 +4,8 @@ import { ObjectId, type Db, type MongoClient } from 'mongodb'
 
 // Vinculación de una cuenta OAuth contra Mongo de verdad. La guarda vive en el
 // `adapter.linkAccount` que `auth.ts` entrega a NextAuth, así que se ejecuta la
-// configuración real (adaptador real, `userStillExists` real contra la base,
-// `hasRecentAuthentication` real) y solo se sustituye la sesión actual, que es
-// lo que la guarda lee para saber si la entrada es reciente.
+// configuración real (adaptador real, `userStillExists` real contra la base) y
+// solo se sustituye la sesión actual, para demostrar que ni una reciente vale.
 //
 //   MONGODB_TEST_URI=mongodb://127.0.0.1:27099/appointments_probe \
 //     npx vitest run lib/auth/link-account.integration.test.ts
@@ -133,8 +132,7 @@ suite('vinculación de una cuenta OAuth contra Mongo', () => {
   })
 
   it('con una sesión de más de diez minutos rechaza la vinculación y no escribe nada', async () => {
-    // Una sesión robada no puede engancharle un proveedor a la cuenta: la
-    // vinculación es un cambio de credenciales y exige haber entrado hace poco.
+    // Una sesión robada no puede engancharle un proveedor a la cuenta.
     current.session = { user: { id: USER_ID, authAt: Date.now() - 11 * MINUTE } }
 
     await expect(linkAccount(oauthAccount())).rejects.toThrow(
@@ -143,20 +141,18 @@ suite('vinculación de una cuenta OAuth contra Mongo', () => {
     expect(await db.collection('accounts').countDocuments({})).toBe(0)
   })
 
-  it('con una sesión reciente acepta la vinculación', async () => {
+  it('con una sesión reciente también la rechaza y no escribe nada', async () => {
     const authAt = Date.now() - 9 * MINUTE
     current.session = { user: { id: USER_ID, authAt } }
 
-    await expect(linkAccount(oauthAccount())).resolves.toBeTruthy()
+    await expect(linkAccount(oauthAccount())).rejects.toThrow(
+      'A recent sign-in is required to link an account',
+    )
+    expect(await db.collection('accounts').countDocuments({})).toBe(0)
 
-    const linked = await db.collection('accounts').findOne({ userId: new ObjectId(USER_ID) })
-    expect(linked?.provider).toBe('google')
-    expect(linked?.providerAccountId).toBe('google-ana')
-
-    // Pero el retorno OAuth con una cookie de sesión en la petición NO abre
+    // Y el retorno OAuth con una cookie de sesión en la petición tampoco abre
     // sesión (decisión de Manuel, 17/12): no se conserva nada, el usuario vuelve
-    // a /login. La cuenta ya queda vinculada en base, sin dar acceso a nadie que
-    // no tuviera ya la sesión.
+    // a /login.
     request.cookie = 'authjs.session-token=vieja'
     expect(await jwt({ token: {}, user: { id: USER_ID }, account: { provider: 'google' } })).toBeNull()
 

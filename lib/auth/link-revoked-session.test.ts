@@ -135,11 +135,20 @@ describe('008: la vinculación comparte la validación de la sesión', () => {
     expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
   })
 
-  it('sesión viva del mismo usuario y entrada reciente: vincula', async () => {
+  it('sesión viva del mismo usuario y entrada reciente: tampoco vincula', async () => {
     mocks.cookie = { id: USER, sid: 'sid-viva', authAt: Date.now() - 2 * MINUTE }
 
-    await expect(adapter.linkAccount(account(USER))).resolves.toBeTruthy()
-    expect(mocks.innerLinkAccount).toHaveBeenCalledTimes(1)
+    await expect(adapter.linkAccount(account(USER))).rejects.toThrow('A recent sign-in is required')
+    expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
+  })
+
+  it('la marca de alta de un usuario no vale para vincular a otro', async () => {
+    await privacyOAuthAttempt.run({ provider: 'github', state: 'state-otro', proof: 'p' }, async () => {
+      await adapter.createUser({ email: 'nueva@example.com' })
+
+      await expect(adapter.linkAccount(account(USER))).rejects.toThrow()
+    })
+    expect(mocks.innerLinkAccount).not.toHaveBeenCalled()
   })
 
   it('sesión viva pero de hace más de diez minutos: no vincula', async () => {
