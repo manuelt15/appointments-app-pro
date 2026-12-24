@@ -19,12 +19,22 @@ const INVISIBLE = /^[\p{Cc}\p{Cf}]$/u
 const glyphSets = new WeakMap<PDFFont, Set<number>>()
 
 /**
- * Sin glifo, `drawText` pinta un cuadro y no avisa: hay que preguntar a la fuente.
+ * Marcas que la composición NFC deja sueltas. pdf-lib escribe los glifos sin las
+ * posiciones que calcula la fuente, así que la marca se pinta fuera de su sitio y
+ * el nombre puede leerse como otro.
+ */
+const LOOSE_MARK = /^\p{M}$/u
+
+/**
+ * Recibe cada carácter de un texto ya compuesto en NFC. Sin glifo, `drawText`
+ * pinta un cuadro y no avisa: hay que preguntar a la fuente. Con glifo, una marca
+ * suelta tampoco vale.
  */
 export function canDraw(character: string, font: PDFFont) {
   let glyphs = glyphSets.get(font)
   if (!glyphs) glyphSets.set(font, (glyphs = new Set(font.getCharacterSet())))
-  return SUPPORTED_SCRIPT.test(character) && !INVISIBLE.test(character) && glyphs.has(character.codePointAt(0)!)
+  return SUPPORTED_SCRIPT.test(character) && !INVISIBLE.test(character) && !LOOSE_MARK.test(character)
+    && glyphs.has(character.codePointAt(0)!)
 }
 
 /** Compone en NFC para dibujar y deja `?` en lo que no se puede. */

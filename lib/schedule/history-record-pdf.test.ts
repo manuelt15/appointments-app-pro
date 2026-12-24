@@ -181,7 +181,7 @@ describe('nombres en el pdf del registro', () => {
   it('conserva letra por letra los nombres latinos, griegos y cirílicos', async () => {
     const names = [
       'Łukasz Nowak', 'Žukasz Nowak', 'Ștefan Țiriac', 'Šárka Œuvre Ÿves',
-      'Γιώργος Παπαδόπουλος', 'Олександр Ґалаґан', 'Nguyễn Thị Hằng', "J\u030Cán O'Connor-Díaz, Jr. (2.º)",
+      'Γιώργος Παπαδόπουλος', 'Олександр Ґалаґан', 'Nguyễn Thị Hằng', "Ján O'Connor-Díaz, Jr. (2.º)",
     ]
     const [page] = await placed(named(...names))
     expect(nameLines(page).map((item) => item.text)).toEqual(names.map((name) => name.normalize('NFC')))
@@ -222,13 +222,12 @@ describe('nombres en el pdf del registro', () => {
     expect(times.map((item) => item.y)).toEqual([long[0].y, long[0].y, next.y, next.y])
   })
 
-  it('al partir una palabra no separa una letra de sus marcas', async () => {
-    const name = 'q\u030C'.repeat(60)
+  it('parte una palabra larga de letras acentuadas descompuestas sin perder ninguna', async () => {
+    const name = 'e\u0301n\u0303'.repeat(40)
     const [page] = await placed(named(name))
     const lines = nameLines(page).map((item) => item.text)
     expect(lines.length).toBeGreaterThan(1)
-    expect(lines.join('')).toBe(name)
-    for (const line of lines) expect(line).toMatch(/^(q\u030C)+$/)
+    expect(lines.join('')).toBe('éñ'.repeat(40))
   })
 
   it('una fila larga no se parte entre dos páginas y repite la cabecera', async () => {
@@ -257,8 +256,22 @@ describe('nombres en el pdf del registro', () => {
     ['con un carácter sin glifo', 'Ana 🧑'],
     ['con un carácter invisible', 'Ana\u200BRuiz'],
     ['con un control de dirección', 'Ana \u202ERuiz'],
+    // Estas marcas no se componen con su letra y pdf-lib no las coloca.
+    ['con un carón suelto', 'J\u030Cán Kowalski'],
+    ['con un carón suelto en minúscula', 'q\u030C'],
   ])('rechaza el documento entero si un nombre es %s', async (_, name) => {
     await expect(buildHistoryRecordPdf({ ...base, rows: named('Lucía', name) })).rejects.toThrow()
+  })
+
+  it('el mismo mes sin la marca suelta sale con todos los nombres', async () => {
+    const names = ['Lucía Muñoz', 'Ján Kowalski', 'Łukasz Nowak']
+    const [page] = await placed(named(...names))
+    expect(nameLines(page).map((item) => item.text)).toEqual(names)
+  })
+
+  it('en el nombre del negocio una marca suelta sale como ? y no bloquea', async () => {
+    const [page] = await build({ businessName: 'Bar J\u030Can' })
+    expect(page[0]).toBe('Bar J?an')
   })
 
   it('en el nombre del negocio lo que no se puede dibujar sale como ? y no bloquea', async () => {

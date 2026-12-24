@@ -289,6 +289,35 @@ describe('descarga del registro de jornada', () => {
     failed()
   })
 
+  /** Un mes con dos personas, una de ellas con el nombre que se pruebe. */
+  const mixedMonth = (name: string) => {
+    db.records = [
+      record('r1', ORIGINAL, '2026-09-10T07:00:00Z', '2026-09-10T15:00:00Z'),
+      record('r2', SUBSTITUTE, '2026-09-11T07:00:00Z', '2026-09-11T15:00:00Z'),
+    ]
+    return download({ employees: [
+      { _id: ORIGINAL, fullName: 'Lucía Original' },
+      { _id: SUBSTITUTE, fullName: name },
+    ] })
+  }
+
+  it('una marca que no se compone con su letra anula el PDF entero', async () => {
+    await mixedMonth('J\u030Cán Kowalski')
+    failed()
+  })
+
+  it('el mismo mes sin la marca suelta se guarda', async () => {
+    await mixedMonth('Ján Kowalski')
+    expect(await saved()).toEqual(expect.arrayContaining(['Lucía Original', 'Ján Kowalski']))
+    expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it('una marca suelta en el nombre del negocio no bloquea la descarga', async () => {
+    await download({ businessName: 'Bar J\u030Can' })
+    expect(await saved()).toContain('Bar J?an')
+    expect(notifyError).not.toHaveBeenCalled()
+  })
+
   it.each(FONT_URLS)('si %s no llega bien no guarda nada', async (font) => {
     for (const answer of [
       () => new Response('no', { status: 404 }),
