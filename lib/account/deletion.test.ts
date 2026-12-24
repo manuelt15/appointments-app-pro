@@ -310,7 +310,7 @@ describe('reconcileOrphanEmployees', () => {
     expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
   })
 
-  describe('ficha anonimizada sin puntero: la referencia vigente manda también aquí', () => {
+  describe('ficha anonimizada huérfana: la referencia vigente manda con puntero y sin él', () => {
     const id = new ObjectId('65a1b2c3d4e5f6071829abcd')
     const HEX = id.toHexString()
     // NOW menos cuatro años: el mismo corte de retención que usa el cron.
@@ -340,10 +340,11 @@ describe('reconcileOrphanEmployees', () => {
       }))
     })
 
-    const pointers: Array<[string, Record<string, unknown>]> = [
-      ['ausente', {}],
-      ['null', { businessId: null }],
-      ['vacío', { businessId: '' }],
+    const pointers: Array<[string, Record<string, unknown>, 'sinPuntero' | 'negocioInexistente']> = [
+      ['ausente', {}, 'sinPuntero'],
+      ['null', { businessId: null }, 'sinPuntero'],
+      ['vacío', { businessId: '' }, 'sinPuntero'],
+      ['a un negocio inexistente', { businessId: ORPHAN_BUSINESS }, 'negocioInexistente'],
     ]
     const references: Array<[string, () => void]> = [
       ['un turno vivo', () => shiftRows.push({ employeeId: HEX })],
@@ -351,33 +352,42 @@ describe('reconcileOrphanEmployees', () => {
       ['una copia vigente en mayúsculas', () => recordRows.push({ employeeId: HEX.toUpperCase(), endTime: NOW })],
     ]
 
-    describe.each(pointers)('puntero %s', (_nombre, pointer) => {
+    describe.each(pointers)('puntero %s', (_nombre, pointer, clase) => {
       beforeEach(() => employeesReturn([oldDoc({ _id: id, anonymizedAt: OLD, ...pointer })]))
 
       it.each(references)('con %s ni aplicar la borra ni la simulación la cuenta', async (_caso, seed) => {
         seed()
 
-        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 0, wouldDeleteByClass: { sinPuntero: 0 } })
+        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 0, wouldDeleteByClass: { [clase]: 0 } })
         vi.stubEnv('ORPHAN_EMPLOYEES_PURGE', 'aplicar')
-        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ deleted: 0, deletedByClass: { sinPuntero: 0 } })
+        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ deleted: 0, deletedByClass: { [clase]: 0 } })
         expect(mocks.employeesDeleteMany).not.toHaveBeenCalled()
       })
 
       it('sin referencia vigente (solo una copia vencida) la cuenta y aplicar la borra', async () => {
         recordRows.push({ employeeId: HEX, endTime: new Date(CUTOFF.getTime() - 1) })
 
-        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 1 })
+        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 1, wouldDeleteByClass: { [clase]: 1 } })
         vi.stubEnv('ORPHAN_EMPLOYEES_PURGE', 'aplicar')
-        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ deleted: 1, deletedByClass: { sinPuntero: 1 } })
+        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ deleted: 1, deletedByClass: { [clase]: 1 } })
         expect(mocks.employeesDeleteMany).toHaveBeenCalledWith({ _id: { $in: [id] } })
+      })
+
+      it('sin anonimizar mantiene la política de huérfanas aunque tenga referencias', async () => {
+        employeesReturn([oldDoc({ _id: id, ...pointer })])
+        shiftRows.push({ employeeId: HEX })
+
+        expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 1, wouldDeleteByClass: { [clase]: 1 } })
       })
     })
 
-    it('una ficha sin anonimizar mantiene la política de huérfanas aunque tenga referencias', async () => {
-      employeesReturn([oldDoc({ _id: id })])
-      shiftRows.push({ employeeId: HEX })
+    it('con el negocio vivo la conserva como hasta ahora, sin mirar referencias', async () => {
+      employeesReturn([oldDoc({ _id: id, anonymizedAt: OLD, businessId: LIVE_BUSINESS })])
+      businessesReturn([{ _id: new ObjectId(LIVE_BUSINESS) }])
 
-      expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 1 })
+      expect(await reconcileOrphanEmployees(NOW)).toMatchObject({ wouldDelete: 0 })
+      expect(mocks.shiftsCount).not.toHaveBeenCalled()
+      expect(mocks.recordsCount).not.toHaveBeenCalled()
     })
   })
 

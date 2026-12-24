@@ -406,31 +406,28 @@ export async function reconcileOrphanEmployees(now: Date = new Date()): Promise<
 
   for (const item of stale) {
     const pointer = item.pointer
-    if (pointer.kind === 'none') {
-      // Una ficha anonimizada con turno o copia dentro del plazo conserva el
-      // nombre: la purga general no puede saltarse la retención del cron.
-      if (
-        item.anonymized &&
-        (await hasCurrentReference(
-          db.collection('shifts'),
-          db.collection(SHIFT_RECORDS_COLLECTION),
-          item._id.toString(),
-          retentionCutoff(now),
-        ))
-      ) {
-        continue
-      }
-      noPointer += 1
-      candidateIds.push(item._id)
-      continue
-    }
     if (pointer.kind === 'atypical') {
       // Ser atípico no demuestra orfandad: se informa, nunca se borra.
       atypical += 1
       continue
     }
-    if (live.has(pointer.id)) continue
-    missingBusiness += 1
+    if (pointer.kind === 'canonical' && live.has(pointer.id)) continue
+    // Una ficha anonimizada con turno o copia dentro del plazo conserva el
+    // nombre, tenga puntero o no: la limpieza de huérfanas no puede saltarse la
+    // retención del cron.
+    if (
+      item.anonymized &&
+      (await hasCurrentReference(
+        db.collection('shifts'),
+        db.collection(SHIFT_RECORDS_COLLECTION),
+        item._id.toString(),
+        retentionCutoff(now),
+      ))
+    ) {
+      continue
+    }
+    if (pointer.kind === 'none') noPointer += 1
+    else missingBusiness += 1
     candidateIds.push(item._id)
   }
 
