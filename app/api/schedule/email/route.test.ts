@@ -33,6 +33,7 @@ vi.mock('@/lib/schedule/email', () => {
 })
 vi.mock('@/lib/i18n/request', () => ({ requestLocale: () => 'es' }))
 
+import { apiError } from '@/lib/api/response'
 import { POST } from './route'
 
 function request() {
@@ -111,32 +112,70 @@ describe('POST /api/schedule/email', () => {
     expect(body.data.failed[0].reason).toBe('Buzón lleno')
   })
 
-  it('clave de API sin proveedor: la respuesta no lleva ninguna dirección de correo', async () => {
-    mocks.isConfigured.mockReturnValue(false)
-    mocks.resolveAuth.mockResolvedValue({ businessId: 'b1', authType: 'api_key' })
+  it('sesión: si el proveedor no está disponible al enviar, responde 503', async () => {
+    mocks.isConfigured.mockReturnValue(true)
+    const { EmailProviderNotConfigured } = await import('@/lib/schedule/email')
+    mocks.send.mockRejectedValue(new EmailProviderNotConfigured())
 
     const response = await POST(request())
-    const body = await response.json()
 
-    expect(response.status).toBe(200)
-    expect(body.data.configured).toBe(false)
-    expect(body.data.prepared).toBe(1)
-    expect(body.data.recipients).toBeUndefined()
-    expect(JSON.stringify(body)).not.toContain('ana@example.com')
+    expect(response.status).toBe(503)
   })
 
-  it('clave de API con proveedor: tampoco filtra direcciones, ni siquiera en el error', async () => {
-    mocks.isConfigured.mockReturnValue(true)
-    mocks.resolveAuth.mockResolvedValue({ businessId: 'b1', authType: 'api_key' })
-    mocks.send.mockRejectedValue(new Error('Fallo al entregar a ana@example.com'))
+  it('sin autenticación o con clave inválida: 401', async () => {
+    mocks.resolveAuth.mockResolvedValue(null)
 
     const response = await POST(request())
-    const body = await response.json()
 
-    expect(response.status).toBe(200)
-    expect(body.data.configured).toBe(true)
-    expect(body.data.sent).toBe(0)
-    expect(body.data.failed).toHaveLength(1)
-    expect(JSON.stringify(body)).not.toContain('ana@example.com')
+    expect(response.status).toBe(401)
+    expect(mocks.findEmployees).not.toHaveBeenCalled()
+  })
+
+  describe('clave de API: la ruta queda reservada a la sesión', () => {
+    // La preparación es la real: la respuesta no puede depender de la ficha.
+    beforeEach(async () => {
+      const actual = await vi.importActual<typeof import('@/lib/schedule/email')>('@/lib/schedule/email')
+      mocks.prepare.mockImplementation(actual.prepareWeeklyEmails)
+      mocks.send.mockRejectedValue(new Error('Fallo al entregar a ana@example.com'))
+      mocks.resolveAuth.mockResolvedValue({ businessId: 'b1', authType: 'api_key' })
+    })
+
+    const emails: Array<[string, string | undefined]> = [
+      ['ausente', undefined],
+      ['inválido', 'no-es-un-correo'],
+      ['válido', 'ana@example.com'],
+    ]
+    const shift = {
+      _id: 's1',
+      employeeId: 'e1',
+      startTime: new Date('2026-12-15T08:00:00.000Z'),
+      endTime: new Date('2026-12-15T16:00:00.000Z'),
+      type: 'work',
+    }
+    const cases = emails.flatMap(([label, email]) =>
+      [false, true].flatMap((configured) =>
+        [false, true].map((withShift) => ({ label, email, configured, withShift })),
+      ),
+    )
+
+    it.each(cases)(
+      'correo $label, proveedor $configured, con turno $withShift: 403 idéntico y sin trabajo',
+      async ({ email, configured, withShift }) => {
+        mocks.isConfigured.mockReturnValue(configured)
+        mocks.findEmployees.mockResolvedValue([{ _id: 'e1', fullName: 'Ana', email }])
+        mocks.findShifts.mockResolvedValue(withShift ? [shift] : [])
+        const incoming = request()
+        const readBody = vi.spyOn(incoming, 'json')
+
+        const response = await POST(incoming)
+
+        expect(response.status).toBe(403)
+        expect(await response.json()).toEqual(await apiError('Forbidden', 403).json())
+        expect(readBody).not.toHaveBeenCalled()
+        for (const untouched of [mocks.findBusiness, mocks.findEmployees, mocks.findShifts, mocks.prepare, mocks.send]) {
+          expect(untouched).not.toHaveBeenCalled()
+        }
+      },
+    )
   })
 })

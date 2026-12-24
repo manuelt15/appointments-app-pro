@@ -14,7 +14,6 @@ import {
   sendEmail,
 } from '@/lib/schedule/email'
 import { toPlainEmployee, toPlainShift } from '@/lib/schedule/serialize'
-import { planningShift } from '@/lib/shifts/health-notes'
 import { buildEmployeeWeeks, resolveWeekStart, weekEnd } from '@/lib/schedule/week'
 
 export async function POST(request: NextRequest) {
@@ -23,9 +22,9 @@ export async function POST(request: NextRequest) {
   const locale = requestLocale(request)
   const auth = await resolveAuth(request)
   if (!auth) return apiError('Unauthorized', 401)
-  // La clave delegada no recibe direcciones de correo por esta vía, ni con
-  // proveedor ni sin él: la sesión humana es la única que ve destinatarios.
-  const isHumanSession = auth.authType === 'session'
+  // Ruta reservada a la sesión: una clave delegada no prepara ni envía horarios,
+  // ni puede deducir por la respuesta qué correo tiene cada empleado.
+  if (auth.authType !== 'session') return apiError('Forbidden', 403)
 
   const body = await request.json().catch(() => ({}))
   await connectDB()
@@ -45,14 +44,9 @@ export async function POST(request: NextRequest) {
     }).lean(),
   ])
 
-  // Mismo criterio que en el PDF: una clave delegada no recibe la categoria medica.
-  const plainShifts = shifts.map((shift) =>
-    toPlainShift(auth.authType === 'api_key' ? planningShift(shift) : shift)
-  )
-
   const weeks = buildEmployeeWeeks(
     employees.map(toPlainEmployee),
-    plainShifts,
+    shifts.map(toPlainShift),
     weekStart,
     timeZone,
     locale
@@ -70,9 +64,7 @@ export async function POST(request: NextRequest) {
       sent: 0,
       prepared: ready.length,
       skipped,
-      ...(isHumanSession
-        ? { recipients: ready.map((message) => ({ name: message.employeeName, to: message.to })) }
-        : {}),
+      recipients: ready.map((message) => ({ name: message.employeeName, to: message.to })),
       configured: false,
     })
   }
@@ -90,12 +82,7 @@ export async function POST(request: NextRequest) {
       }
       failed.push({
         employeeName: message.employeeName,
-        // El texto del proveedor puede nombrar al destinatario: a la clave
-        // delegada solo le llega un motivo genérico.
-        reason:
-          isHumanSession && error instanceof Error
-            ? error.message
-            : t(locale, 'shifts.error.delivery'),
+        reason: error instanceof Error ? error.message : t(locale, 'shifts.error.delivery'),
       })
     }
   }
