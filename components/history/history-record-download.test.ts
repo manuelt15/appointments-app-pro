@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { pageTexts } from '@/lib/schedule/pdf-test-text'
@@ -66,6 +67,8 @@ const requested: string[] = []
 
 async function serve(url: string) {
   requested.push(url)
+  // La fuente la sirve la propia app desde `public/`.
+  if (url.startsWith('/fonts/')) return new Response(new Uint8Array(readFileSync(`public${url}`)))
   const parsed = new URL(url, 'http://localhost')
   // El cuadrante editable responde de verdad: si la descarga lo usara, se veria.
   if (parsed.pathname === '/api/shifts') {
@@ -248,5 +251,63 @@ describe('descarga del registro de jornada', () => {
     await download({ locale: 'en' })
     expect(notifyError).toHaveBeenCalledWith('The working-time record could not be downloaded.')
     expect(save).not.toHaveBeenCalled()
+  })
+
+  const FONT_URLS = ['/fonts/dejavu/DejaVuSans.ttf', '/fonts/dejavu/DejaVuSans-Bold.ttf']
+
+  it('pide la fuente a la propia app, y solo si hay filas', async () => {
+    await download()
+    expect(requested.filter((url) => url.startsWith('/fonts/')).sort()).toEqual([...FONT_URLS].sort())
+
+    requested.length = 0
+    db.records = []
+    await download()
+    expect(requested).toEqual(['/api/history/records?month=2026-09'])
+  })
+
+  it('imprime distintos y fieles los nombres que antes se confundían', async () => {
+    db.records = [
+      record('r1', ORIGINAL, '2026-09-10T07:00:00Z', '2026-09-10T15:00:00Z'),
+      record('r2', SUBSTITUTE, '2026-09-11T07:00:00Z', '2026-09-11T15:00:00Z'),
+    ]
+    await download({ employees: [
+      { _id: ORIGINAL, fullName: 'Łukasz Nowak' },
+      { _id: SUBSTITUTE, fullName: 'Žukasz Nowak' },
+    ] })
+    expect(await saved()).toEqual(expect.arrayContaining(['Łukasz Nowak', 'Žukasz Nowak']))
+  })
+
+  it('un nombre no representable anula el PDF entero', async () => {
+    db.records = [
+      record('r1', ORIGINAL, '2026-09-10T07:00:00Z', '2026-09-10T15:00:00Z'),
+      record('r2', SUBSTITUTE, '2026-09-11T07:00:00Z', '2026-09-11T15:00:00Z'),
+    ]
+    await download({ employees: [
+      { _id: ORIGINAL, fullName: 'Łukasz Nowak' },
+      { _id: SUBSTITUTE, fullName: '王伟' },
+    ] })
+    failed()
+  })
+
+  it.each(FONT_URLS)('si %s no llega bien no guarda nada', async (font) => {
+    for (const answer of [
+      () => new Response('no', { status: 404 }),
+      () => new Response('<html>entrar</html>'),
+      () => { throw new TypeError('Failed to fetch') },
+    ]) {
+      notifyError.mockReset()
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => url === font ? answer() : serve(url)))
+      await download()
+      failed()
+    }
+  })
+
+  it('una fuente con respuesta de error no se usa aunque traiga bytes válidos', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const response = await serve(url)
+      return url.startsWith('/fonts/') ? new Response(await response.arrayBuffer(), { status: 500 }) : response
+    }))
+    await download()
+    failed()
   })
 })

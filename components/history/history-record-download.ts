@@ -36,6 +36,13 @@ function parseRecords(body: unknown): HistoryRecordRow[] {
   return data as HistoryRecordRow[]
 }
 
+/** Fuente propia servida desde `public/`: ningún nombre sale a terceros. */
+async function loadFont(file: string) {
+  const response = await fetch(`/fonts/dejavu/${file}`)
+  if (!response.ok) throw new Error(`font ${response.status}`)
+  return new Uint8Array(await response.arrayBuffer())
+}
+
 export interface HistoryRecordDownloadInput {
   year: number
   /** 0 a 11, como en el resto del historial. */
@@ -69,12 +76,17 @@ export async function downloadHistoryRecord(input: HistoryRecordDownloadInput) {
 
     const names = new Map(input.employees.map((employee) => [employee._id.toLowerCase(), employee.fullName]))
     // Loaded on demand: pdf-lib is heavy and only needed here.
-    const { buildHistoryRecordPdf } = await import('@/lib/schedule/history-record-pdf')
+    const [{ buildHistoryRecordPdf }, regular, bold] = await Promise.all([
+      import('@/lib/schedule/history-record-pdf'),
+      loadFont('DejaVuSans.ttf'),
+      loadFont('DejaVuSans-Bold.ttf'),
+    ])
     const bytes = await buildHistoryRecordPdf({
       locale,
       businessName: input.businessName,
       monthLabel: input.monthLabel,
       timeZone: input.timeZone,
+      fonts: { regular, bold },
       rows: records.map((record) => ({
         employee: names.get(record.employeeId) ?? t(locale, 'history.recordNameMissing'),
         start: record.startTime,

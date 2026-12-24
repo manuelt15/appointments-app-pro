@@ -1,8 +1,16 @@
+import { readFileSync } from 'node:fs'
+import fontkit from '@pdf-lib/fontkit'
+import { PDFDocument } from 'pdf-lib'
+import { PDFDict, PDFName } from 'pdf-lib/cjs/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildHistoryRecordPdf, type HistoryRecordPdfInput } from './history-record-pdf'
 import { pageTexts } from './pdf-test-text'
 
+const fontFile = (name: string) => new Uint8Array(readFileSync(`public/fonts/dejavu/${name}`))
+const fonts = { regular: fontFile('DejaVuSans.ttf'), bold: fontFile('DejaVuSans-Bold.ttf') }
+
 const base: HistoryRecordPdfInput = {
+  fonts,
   locale: 'es',
   businessName: 'Shift SL',
   monthLabel: 'septiembre 2026',
@@ -142,5 +150,136 @@ describe('pdf del registro de jornada', () => {
       ]))
     })
     expect(pages.flat().filter((text) => text.startsWith('Persona '))).toEqual(rows.map((row) => row.employee))
+  })
+})
+
+const INSTANTS = { start: '2026-09-10T08:00:00.000Z', end: '2026-09-10T16:00:00.000Z' }
+const named = (...names: string[]) => names.map((employee) => ({ employee, ...INSTANTS }))
+const NAME_WIDTH = 175 - 8
+
+/** Cada texto dibujado con su posición, por página. */
+async function placed(rows: HistoryRecordPdfInput['rows']) {
+  const pages = await pageTexts(await buildHistoryRecordPdf({ ...base, rows }))
+  return pages.map((page) => [...page.matchAll(/^1 0 0 1 (\S+) (\S+) Tm\n(.*) Tj$/gm)]
+    .map(([, x, y, text]) => ({ x: Number(x), y: Number(y), text })))
+}
+
+/** Las líneas de la columna del nombre, sin cabecera, notas ni pie. */
+const nameLines = (page: Awaited<ReturnType<typeof placed>>[number]) => {
+  const header = page.find((item) => item.text === 'Empleado')!
+  return page.filter((item) => item.x === header.x && item.y < header.y && item.y > 30)
+}
+
+async function widthOf() {
+  const pdf = await PDFDocument.create()
+  pdf.registerFontkit(fontkit)
+  const font = await pdf.embedFont(fonts.regular, { subset: true })
+  return (text: string) => font.widthOfTextAtSize(text, 8.5)
+}
+
+describe('nombres en el pdf del registro', () => {
+  it('conserva letra por letra los nombres latinos, griegos y cirílicos', async () => {
+    const names = [
+      'Łukasz Nowak', 'Žukasz Nowak', 'Ștefan Țiriac', 'Šárka Œuvre Ÿves',
+      'Γιώργος Παπαδόπουλος', 'Олександр Ґалаґан', 'Nguyễn Thị Hằng', "J\u030Cán O'Connor-Díaz, Jr. (2.º)",
+    ]
+    const [page] = await placed(named(...names))
+    expect(nameLines(page).map((item) => item.text)).toEqual(names.map((name) => name.normalize('NFC')))
+  })
+
+  it('compone en NFC solo para dibujar', async () => {
+    const stored = 'Nguyễn Hằng'.normalize('NFD')
+    const rows = named(stored)
+    const [page] = await placed(rows)
+    expect(nameLines(page)[0].text).toBe('Nguyễn Hằng'.normalize('NFC'))
+    expect(rows[0].employee).toBe(stored)
+  })
+
+  it('trata saltos y tabuladores como espacios', async () => {
+    const [page] = await placed(named('Ana\nMaría\tRuiz'))
+    expect(nameLines(page).map((item) => item.text)).toEqual(['Ana María Ruiz'])
+  })
+
+  it.each([
+    ['con espacios', `${'Maximiliano Fernández de Córdoba '.repeat(4)}`.slice(0, 112) + ' sufijoZ', ' '],
+    ['sin espacios', `${'Wolfeschlegelsteinhausen'.repeat(5)}`.slice(0, 113) + 'sufijoZ', ''],
+  ])('un nombre de 120 caracteres %s ocupa varias líneas sin perder ninguno', async (_, name, separator) => {
+    expect(name).toHaveLength(120)
+    const [page] = await placed(named(name, 'Siguiente Fila'))
+    const lines = nameLines(page)
+    const long = lines.slice(0, -1)
+    const next = lines[lines.length - 1]
+    const width = await widthOf()
+
+    expect(long.length).toBeGreaterThan(1)
+    expect(long.map((item) => item.text).join(separator)).toBe(name)
+    expect(next.text).toBe('Siguiente Fila')
+    for (const item of long) expect(width(item.text)).toBeLessThanOrEqual(NAME_WIDTH)
+    // La fila crece: la siguiente empieza debajo de la última línea, y las horas van arriba.
+    for (let index = 1; index < long.length; index += 1) expect(long[index - 1].y - long[index].y).toBeGreaterThanOrEqual(10)
+    expect(long[long.length - 1].y - next.y).toBeGreaterThanOrEqual(18)
+    const times = page.filter((item) => item.text === 'jue 10 sep 2026 10:00' || item.text === 'jue 10 sep 2026 18:00')
+    expect(times.map((item) => item.y)).toEqual([long[0].y, long[0].y, next.y, next.y])
+  })
+
+  it('al partir una palabra no separa una letra de sus marcas', async () => {
+    const name = 'q\u030C'.repeat(60)
+    const [page] = await placed(named(name))
+    const lines = nameLines(page).map((item) => item.text)
+    expect(lines.length).toBeGreaterThan(1)
+    expect(lines.join('')).toBe(name)
+    for (const line of lines) expect(line).toMatch(/^(q\u030C)+$/)
+  })
+
+  it('una fila larga no se parte entre dos páginas y repite la cabecera', async () => {
+    const rows = named(...Array.from({ length: 80 }, (_, index) =>
+      `inicio${index} ${'Fernández de Córdoba '.repeat(index % 4 + 1)}fin${index}`))
+    const pages = await placed(rows)
+
+    expect(pages.length).toBeGreaterThan(2)
+    for (const page of pages) {
+      expect(page.map((item) => item.text)).toEqual(expect.arrayContaining(['Empleado', 'Inicio', 'Fin']))
+      for (const item of nameLines(page)) expect(item.y).toBeGreaterThanOrEqual(40)
+    }
+    const perPage = pages.map((page) => nameLines(page).map((item) => item.text).join(' '))
+    expect(perPage.join(' ')).toBe(rows.map((row) => row.employee).join(' '))
+    rows.forEach((_, index) => {
+      expect(perPage.findIndex((text) => new RegExp(`\\binicio${index}\\b`).test(text)))
+        .toBe(perPage.findIndex((text) => new RegExp(`\\bfin${index}\\b`).test(text)))
+    })
+  })
+
+  it.each([
+    ['árabe', 'محمد علي'],
+    ['hebreo', 'דוד לוי'],
+    ['chino', '王伟'],
+    ['armenio', 'Արամ'],
+    ['con un carácter sin glifo', 'Ana 🧑'],
+    ['con un carácter invisible', 'Ana\u200BRuiz'],
+    ['con un control de dirección', 'Ana \u202ERuiz'],
+  ])('rechaza el documento entero si un nombre es %s', async (_, name) => {
+    await expect(buildHistoryRecordPdf({ ...base, rows: named('Lucía', name) })).rejects.toThrow()
+  })
+
+  it('en el nombre del negocio lo que no se puede dibujar sale como ? y no bloquea', async () => {
+    const [page] = await build({ businessName: 'Łódź 王 Café' })
+    expect(page[0]).toBe('Łódź ? Café')
+  })
+
+  it('incrusta solo la fuente propia, recortada a lo que usa', async () => {
+    const bytes = await buildHistoryRecordPdf(base)
+    const pdf = await PDFDocument.load(bytes)
+    const used = pdf.getPages().flatMap((page) =>
+      page.node.Resources()!.lookup(PDFName.of('Font'), PDFDict).values()
+        .map((ref) => pdf.context.lookup(ref, PDFDict).lookup(PDFName.of('BaseFont'))!.toString()))
+
+    expect(used.length).toBeGreaterThan(0)
+    for (const name of used) expect(name).toContain('DejaVuSans')
+    expect(bytes.length).toBeLessThan(200_000)
+  })
+
+  it('si la fuente no se puede leer no hay documento', async () => {
+    const broken = new TextEncoder().encode('<html>no es una fuente</html>')
+    await expect(buildHistoryRecordPdf({ ...base, fonts: { regular: broken, bold: fonts.bold } })).rejects.toThrow()
   })
 })

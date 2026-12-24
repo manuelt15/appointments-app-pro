@@ -10,6 +10,23 @@ const INK = rgb(0.09, 0.09, 0.09)
 export const SOFT = rgb(0.45, 0.45, 0.45)
 export const LINE = rgb(0.88, 0.88, 0.88)
 
+export const LINE_HEIGHT = 11
+
+/** Fuentes del documento y cómo dejar un texto en lo que saben dibujar. */
+export interface SheetFonts {
+  font: PDFFont
+  bold: PDFFont
+  clean: (text: string, font: PDFFont) => string
+}
+
+async function standardFonts(pdf: PDFDocument): Promise<SheetFonts> {
+  return {
+    font: await pdf.embedFont(StandardFonts.Helvetica),
+    bold: await pdf.embedFont(StandardFonts.HelveticaBold),
+    clean: encodable,
+  }
+}
+
 export interface Column {
   label: string
   width: number
@@ -29,18 +46,16 @@ function encodable(text: string) {
   return text.replace(/[^\x20-\x7E -ÿ–—‘’“”…€]/g, '?')
 }
 
-function fit(text: string, font: PDFFont, size: number, width: number) {
-  let value = encodable(text)
+function fit(value: string, font: PDFFont, size: number, width: number) {
   if (font.widthOfTextAtSize(value, size) <= width) return value
   while (value.length > 1 && font.widthOfTextAtSize(`${value}…`, size) > width) value = value.slice(0, -1)
   return `${value}…`
 }
 
 /** Documento A4 con un cursor que baja por la página. */
-export async function createSheet() {
+export async function createSheet(embedFonts: (pdf: PDFDocument) => Promise<SheetFonts> = standardFonts) {
   const pdf = await PDFDocument.create()
-  const font = await pdf.embedFont(StandardFonts.Helvetica)
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold)
+  const { font, bold, clean } = await embedFonts(pdf)
   const contentWidth = PAGE.width - MARGIN * 2
 
   let page: PDFPage = pdf.addPage([PAGE.width, PAGE.height])
@@ -54,7 +69,8 @@ export async function createSheet() {
   function text(value: string, x: number, y: number, options: { size?: number; font?: PDFFont; color?: ReturnType<typeof rgb>; width?: number; align?: 'right' } = {}) {
     const size = options.size ?? TEXT_SIZE
     const usedFont = options.font ?? font
-    const content = options.width ? fit(value, usedFont, size, options.width) : encodable(value)
+    const drawable = clean(value, usedFont)
+    const content = options.width ? fit(drawable, usedFont, size, options.width) : drawable
     const left = options.align === 'right' && options.width
       ? x + options.width - usedFont.widthOfTextAtSize(content, size)
       : x
@@ -72,7 +88,8 @@ export async function createSheet() {
     cursor -= 14
   }
 
-  function table(columns: Column[], rows: string[][], dots?: string[]) {
+  /** Una celda en varias líneas ya viene ajustada a su columna: no se recorta. */
+  function table(columns: Column[], rows: (string | string[])[][], dots?: string[]) {
     function header() {
       let x = MARGIN
       for (const column of columns) {
@@ -85,7 +102,9 @@ export async function createSheet() {
 
     header()
     rows.forEach((row, rowIndex) => {
-      if (cursor - ROW_HEIGHT < MARGIN) {
+      const lineCount = Math.max(...row.map((cell) => (Array.isArray(cell) ? cell.length : 1)))
+      const height = ROW_HEIGHT + (lineCount - 1) * LINE_HEIGHT
+      if (cursor - height < MARGIN) {
         newPage()
         header()
       }
@@ -95,10 +114,14 @@ export async function createSheet() {
         const dot = index === 0 && dots?.[rowIndex]
         if (dot) page.drawCircle({ x: x + 7, y: cursor - 9.5, size: 2.8, color: hexToRgb(dot) })
         const offset = dot ? 14 : 4
-        text(cell, x + offset, cursor - 12, { width: column.width - offset - 4, align: column.align })
+        if (Array.isArray(cell)) {
+          cell.forEach((line, lineIndex) => text(line, x + offset, cursor - 12 - lineIndex * LINE_HEIGHT))
+        } else {
+          text(cell, x + offset, cursor - 12, { width: column.width - offset - 4, align: column.align })
+        }
         x += column.width
       })
-      cursor -= ROW_HEIGHT
+      cursor -= height
       rule(cursor)
     })
   }
@@ -117,6 +140,7 @@ export async function createSheet() {
   }
 
   return {
+    font,
     bold,
     contentWidth,
     text,
