@@ -498,9 +498,25 @@ export const es = {
   'history.removedEmployee': 'Empleado eliminado',
   'history.pdfError': 'No se ha podido generar el PDF',
   'history.hoursValue': '{hours} h',
+  'history.recordDownload': 'Registro de jornada',
+  'history.recordHint':
+    '«Descargar PDF» usa los turnos tal como están ahora. El registro de jornada conserva el empleado y el horario con los que se cerró cada turno, y no aplica los filtros.',
+  'history.recordEmpty': 'No hay registros cerrados en {month}.',
+  'history.recordError': 'No se ha podido descargar el registro de jornada.',
+  'history.recordNameMissing': 'Nombre no disponible',
+  'history.recordStart': 'Inicio',
+  'history.recordEnd': 'Fin',
 
   // PDF: el cuadrante y el historial siguen el idioma de la sesión
   'pdf.history': 'Historial',
+  'pdf.record': 'Registro de jornada',
+  'pdf.recordIntervals': 'Intervalos registrados',
+  'pdf.recordNoteOriginal':
+    'Cada intervalo es el que se guardó al cerrar el turno. Las correcciones posteriores no aparecen aquí.',
+  'pdf.recordNoteType':
+    'Puede incluir ausencias: este registro no guarda el tipo de turno y por eso no suma horas.',
+  'pdf.recordNoteDaily':
+    'Los turnos se cierran una vez al día: los que han terminado hoy pueden no aparecer todavía.',
   'pdf.generated': 'Generado el {date}',
 
   // Correo del cuadrante: sigue el idioma de la sesión, igual que los PDF

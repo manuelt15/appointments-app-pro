@@ -491,9 +491,25 @@ export const en: typeof es = {
   'history.removedEmployee': 'Removed employee',
   'history.pdfError': 'Could not build the PDF',
   'history.hoursValue': '{hours} h',
+  'history.recordDownload': 'Working-time record',
+  'history.recordHint':
+    '“Download PDF” uses the shifts as they are now. The working-time record keeps the employee and the times each shift was closed with, and ignores the filters.',
+  'history.recordEmpty': 'There are no closed records in {month}.',
+  'history.recordError': 'The working-time record could not be downloaded.',
+  'history.recordNameMissing': 'Name not available',
+  'history.recordStart': 'Start',
+  'history.recordEnd': 'End',
 
   // PDFs: the schedule and the history follow the session language
   'pdf.history': 'History',
+  'pdf.record': 'Working-time record',
+  'pdf.recordIntervals': 'Recorded intervals',
+  'pdf.recordNoteOriginal':
+    'Each interval is the one saved when the shift was closed. Later corrections do not appear here.',
+  'pdf.recordNoteType':
+    'It may include absences: this record does not store the shift type, so it does not add up hours.',
+  'pdf.recordNoteDaily':
+    'Shifts are closed once a day: those that ended today may not appear yet.',
   'pdf.generated': 'Generated {date}',
 
   // Schedule email: follows the session language, like the PDFs
